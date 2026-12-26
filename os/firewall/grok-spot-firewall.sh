@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grok Spot outbound firewall / allowlist helper.
+# NOIC Beacon outbound firewall / allowlist helper.
 #
 # Default is dry-run and non-destructive: prints nftables for table
 # `inet grok_spot` and does not touch any other firewall.

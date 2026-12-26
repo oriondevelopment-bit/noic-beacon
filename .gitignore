@@ -58,5 +58,5 @@ secrets.env
 installer/.secrets/
 .local-setup/
 
-# Grok Spot Mini local Wi-Fi config
+# NOIC Beacon Mini local Wi-Fi config
 firmware/grok-spot-mini/include/config.h

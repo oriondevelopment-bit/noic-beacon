@@ -1,3 +1,4 @@
+import inspect
 from pathlib import Path
 
 from grok_spot.cli import build_parser
@@ -50,6 +51,9 @@ def test_splash_is_round_and_branded() -> None:
     assert pixels[240][240] != (0, 0, 0)
     raw = render_splash_bgra()
     assert len(raw) == 480 * 480 * 4
+    sig = inspect.signature(render_splash_pixels)
+    assert sig.parameters["title"].default == "NOIC BEACON"
+    assert sig.parameters["subtitle"].default == "NOIC-SURVIVAL LLC"
 
 
 def test_new_personas_and_cli_flags() -> None:
@@ -77,9 +81,26 @@ def test_boot_splash_runs_via_chroot_python3() -> None:
     assert "elif command -v python3" in rc_local
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert "NOIC-Survival LLC" in readme
+    assert "NOIC Beacon" in readme
     assert "not affiliated" in readme.lower()
     assert "noic-core" in readme.lower()
     assert "Amazon.com, Inc" in readme
+    assert "https://noicsurvival.com/terms" in readme
+    assert "DIY Assumption of Risk" in readme
+    assert "/data/grok-spot/" in readme
+    assert "grok_spot" in readme
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'name = "grok-spot"' in pyproject
+    assert 'noic-beacon = "grok_spot.cli:main"' in pyproject
+    run_spot = (root / "hardware" / "echo-spot" / "run_spot.py").read_text(encoding="utf-8")
+    assert "from grok_spot" in run_spot
+    assert 'Path("/data/grok-spot/config.yaml")' in run_spot
+    assert "/data/grok-spot/.env" in run_spot
+    assert "hw:0,22" in run_spot
+    assert "hw:0,23" in run_spot
+    assert (root / "hardware" / "echo-spot" / "unmute_spot.sh").is_file()
+    assert "/data/grok-spot" in rc_local
+    assert "/data/alpine-grok" in rc_local
 
 
 def test_firmware_scaffold_exists() -> None:

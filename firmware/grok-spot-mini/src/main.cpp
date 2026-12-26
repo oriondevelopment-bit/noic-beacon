@@ -32,7 +32,7 @@ static void drawIdle(const char *line1, const char *line2, bool wink, float ring
   }
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawString("GROK MINI", 120, 70, 2);
+  tft.drawString("NOIC MINI", 120, 70, 2);
   tft.setTextColor(wink ? TFT_MAGENTA : TFT_WHITE, TFT_BLACK);
   tft.drawString(wink ? ";)" : line1, 120, 120, 2);
   tft.setTextColor(TFT_SILVER, TFT_BLACK);
@@ -81,7 +81,7 @@ void loop() {
     return;
   }
   bool wink = doc["wink"] | false;
-  const char *caption = doc["caption"] | "Grok Spot";
+  const char *caption = doc["caption"] | "NOIC Beacon";
   const char *mode = doc["mode"] | "idle";
   float ring = 0.0f;
   if (doc["usage"].is<JsonObject>()) {

@@ -1,8 +1,10 @@
 # Setup guide (non-expert)
 
-This turns a **2017 Amazon Echo Spot** (model `VN94DQ`, codename `rook`) into a
-Grok voice assistant. It is **not** the later Echo Spot. Unlocking can
-permanently brick the unit. This repository never flashes a device for you.
+Open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot
+(model VN94DQ, codename `rook`) hardware. Connects to xAI's Grok Voice API using
+your own API key. It is **not** the later Echo Spot. Unlocking can permanently
+brick the unit. This repository never flashes a device for you. DIY risk and
+terms: https://noicsurvival.com/terms
 
 ## What you need
 
@@ -51,7 +53,7 @@ refused. Do not interrupt the exploit after the grace period.
 
 This repo does **not** vendor amonet-rook.
 
-## 4. Linux image (TECHO5) + Grok Spot overlay
+## 4. Linux image (TECHO5) + NOIC Beacon overlay
 
 Install **[TECHO5 Spot](https://github.com/HuskerMinion/techo5-spot)** (the live
 unit uses v1.4.88). Then apply branding and the grok-spot runtime:
@@ -68,8 +70,8 @@ Details: `os/README.md`, `hardware/echo-spot/README.md`.
 ## 5. After first boot
 
 - Tap the round face → Settings (volume, mute, persona, voice, language).
-- Tap the **GROK SPOT** title → IoT / mesh / female-male-neutral / usage ring.
-- Companion: `http://grok-spot.local:8742/status`
+- Tap the **NOIC BEACON** title → IoT / mesh / female-male-neutral / usage ring.
+- Companion: `http://grok-spot.local:8742/status` (also `http://noic-beacon.local:8742/status`)
 - Desktop watcher: `grok-spot-watch status --host grok-spot.local`
 
 Nothing in this guide should be done by a cloud agent against a physical Spot.

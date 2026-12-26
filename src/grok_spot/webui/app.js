@@ -127,7 +127,7 @@ function bind() {
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "grok-spot-settings.json";
+    a.download = "noic-beacon-settings.json";
     a.click();
   });
   $("import").addEventListener("change", async (e) => {

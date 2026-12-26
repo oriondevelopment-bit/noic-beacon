@@ -23,11 +23,11 @@ sudo sh os/firewall/grok-spot-firewall.sh --flush
 
 Inbound from RFC1918 to TCP **8742** (phone UI / Companion HTTP) and **8743**
 (Companion WebSocket) is explicitly allowed so `http://grok-spot.local:8742/`
-works on the same Wi-Fi.
+(also `http://noic-beacon.local:8742/`) works on the same Wi-Fi.
 
 | Badge | Subtitle | Meaning |
 | --- | --- | --- |
 | **LOCAL ONLY** | Cloud-Disconnected Mode | Allowlist enabled; Alexa/telemetry probe hosts classify as block |
 | **OFFLINE MESH** | Local-Only Mode | Mesh / offline failover is active (takes priority) |
 
-Phone UI: `http://grok-spot.local:8742/` → Local only toggle (writes `firewall.enabled` in `config.yaml`).
+Phone UI: `http://grok-spot.local:8742/` (also `noic-beacon.local`) → Local only toggle (writes `firewall.enabled` in `config.yaml`).

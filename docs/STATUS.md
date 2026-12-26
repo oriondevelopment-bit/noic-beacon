@@ -7,7 +7,7 @@ Craig’s go-ahead before any flash.
 
 | Item | Status |
 | --- | --- |
-| 1. Branded OS overlay + stdlib 480×480 splash (Grok Spot / NOIC) | **Implemented.** Overlay under `os/`, splash module, `rc.local` hook. Does not produce a flashable `.img` in CI. |
+| 1. Branded OS overlay + stdlib 480×480 splash (NOIC Beacon / NOIC-Survival LLC) | **Implemented.** Overlay under `os/`, splash module, `rc.local` hook. Does not produce a flashable `.img` in CI. |
 | 2. Guided installer Mac/Linux/Windows | **Implemented.** `grok-spot-setup` / `installer/setup.sh` / `setup.ps1`. Dry-run by default. Backs up to a local work dir. Prints amonet-rook + TECHO5 steps. Refuses preloader/LK/TZ. Does not vendor the exploit. Never commits secrets. |
 | 3. In-device Settings | **Implemented.** Live page-main hitboxes unchanged (volume, mute, persona, voice, language, BACK). Title tap opens IoT / mesh / F-M-N / usage / companion. Persist still writes `config.yaml`. Personas `helpful` / `concise` / `pirate` added so hardware cycling matches packaged YAML. |
 | 4. Smart home | **Implemented.** HA (existing) + unified lights/plugs/thermostats/locks/sensors + MQTT extra + Matter-via-HA + SSDP LAN discovery. |
@@ -24,15 +24,15 @@ Craig’s go-ahead before any flash.
 
 - **NOIC Mesh Node & Repeater software** — not in this repo. Contract is in `docs/OFFLINE_MESH.md`.
 - **Direct Matter commissioning** — use Home Assistant’s Matter hub.
-- **Grok Spot Mini firmware** — compiles against placeholder pins; GC9A01 pinout must be confirmed on the real keychain PCB.
-- **Redistributable TECHO5+Grok `.img`** — overlay + installer plan only; building the aarch64 image needs the device toolchain and Craig’s flash go-ahead.
+- **NOIC Beacon Mini firmware** — compiles against placeholder pins; GC9A01 pinout must be confirmed on the real keychain PCB.
+- **Redistributable TECHO5+Beacon `.img`** — overlay + installer plan only; building the aarch64 image needs the device toolchain and Craig’s flash go-ahead.
 
 ## Needs the physical device (do not do from this agent)
 
 - USB unlock, partition dump of a real unit, amonet-rook, TECHO5 flash
 - Confirm ALSA `hw:0,22` / `hw:0,23` still match after overlay (live `run_spot.py` left intact)
 - Confirm title-tap “more” page and wink on the 480×480 panel
-- avahi / `grok-spot.local` on the TECHO5 image
+- avahi / `grok-spot.local` (and `noic-beacon.local`) on the TECHO5 image
 - End-to-end MQTT / HA against Craig’s home LAN
 - Any spend-affecting xAI session beyond local dry-run
 

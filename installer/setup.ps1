@@ -1,4 +1,4 @@
-# Grok Spot guided installer for Windows PowerShell.
+# NOIC Beacon guided installer for Windows PowerShell.
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not $Root) { $Root = (Resolve-Path "$PSScriptRoot\..").Path }

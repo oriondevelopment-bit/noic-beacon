@@ -13,7 +13,7 @@ def test_static_webui_is_vanilla() -> None:
     js = static_bytes("/ui/app.js")
     assert index and css and js
     html = index[0].decode("utf-8")
-    assert "GROK SPOT" in html
+    assert "NOIC BEACON" in html
     assert "webpack" not in html
     assert is_ui_path("/")
     assert is_ui_path("/ui/app.js")
@@ -42,7 +42,7 @@ def test_export_bundle_strips_secrets() -> None:
 def test_webui_settings_and_memory_http(tmp_path: Path) -> None:
     hub = CompanionHub()
     applied: list[dict] = []
-    memory = {"text": "# Grok Spot Memory\n\n## People\n\n### Pat\nnotes: tea\n"}
+    memory = {"text": "# NOIC Beacon Memory\n\n## People\n\n### Pat\nnotes: tea\n"}
 
     def on_settings(patch):
         applied.append(patch)
@@ -68,7 +68,16 @@ def test_webui_settings_and_memory_http(tmp_path: Path) -> None:
         from urllib.request import Request, urlopen
 
         html = urlopen(Request(url + "/", headers={"Accept": "text/html"}), timeout=5).read().decode("utf-8")
-        assert "GROK SPOT" in html
+        assert "NOIC BEACON" in html
+        assert "<title>NOIC Beacon</title>" in html
+        head = Request(url + "/", method="HEAD")
+        with urlopen(head, timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.read() == b""
+        head_status = Request(url + "/status", method="HEAD")
+        with urlopen(head_status, timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.read() == b""
         status = get_json(f"{url}/api/status")
         assert status["firewall"]["badge"] == "LOCAL ONLY"
         html_lower = html.lower()

@@ -14,7 +14,7 @@ mountpoint -q "$ROOT/sys" || mount -t sysfs sys "$ROOT/sys"
 mountpoint -q "$ROOT/data/grok-spot" || mount --bind /data/grok-spot "$ROOT/data/grok-spot"
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 echo "0,0" > /sys/class/graphics/fb0/pan 2>/dev/null || true
-# Grok Spot / NOIC branded splash. Host Alpine has no python3; it lives in the chroot.
+# NOIC Beacon / NOIC-Survival LLC branded splash. Host Alpine has no python3; it lives in the chroot.
 CHROOT_PY="$ROOT/usr/bin/python3"
 if [ -x "$CHROOT_PY" ]; then
     chroot "$ROOT" /usr/bin/python3 -m grok_spot.splash --fb /dev/fb0 2>/dev/null \

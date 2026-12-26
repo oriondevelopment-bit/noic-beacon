@@ -1,6 +1,6 @@
 """Local LAN peer discovery, Drop In / intercom, and nearest-device wake arbitration.
 
-Several Grok Spots on one Wi-Fi / mesh advertise themselves with UDP JSON
+Several NOIC Beacon units on one Wi-Fi / mesh advertise themselves with UDP JSON
 beacons (not a proprietary mesh protocol). Drop In is a signaling handshake
 over the companion HTTP port plus optional PCM frames. Nearest-device
 arbitration lets the Spot that heard the wake word loudest take the session.

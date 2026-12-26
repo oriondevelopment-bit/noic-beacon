@@ -1,5 +1,5 @@
 #!/bin/sh
-# Grok Spot guided installer (macOS / Linux). Windows: setup.ps1
+# NOIC Beacon guided installer (macOS / Linux). Windows: setup.ps1
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 PYTHON="${PYTHON:-python3}"

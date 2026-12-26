@@ -36,7 +36,7 @@ def draw_settings(pygame, surf, fonts, state: SettingsState) -> None:
     title_f, btn_f, small_f = fonts
     surf.fill((*PANEL, 255) if surf.get_flags() & pygame.SRCALPHA else PANEL)
     pygame.draw.circle(surf, RING, (240, 240), 234, 3)
-    t = title_f.render("GROK SPOT", True, CYAN)
+    t = title_f.render("NOIC BEACON", True, CYAN)
     surf.blit(t, t.get_rect(center=(240, 68)))
     badge = getattr(state, "privacy_badge", None)
     hint = "Tap title for IoT  •  Tap BACK to apply" if not state.dirty else "Tap BACK to apply"

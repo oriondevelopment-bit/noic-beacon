@@ -1,6 +1,6 @@
 # Smart home / IoT
 
-grok-spot can control lights, plugs, thermostats, locks, and sensors through
+NOIC Beacon can control lights, plugs, thermostats, locks, and sensors through
 one tool set. Settings → title tap → **HA ON/OFF** is the master switch.
 
 ## Home Assistant (primary)

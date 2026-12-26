@@ -100,4 +100,5 @@ def browse_mdns_targets() -> list[str]:
         "_mqtt._tcp.local.",
         "_noic-mesh._tcp.local.",
         "_grok-spot._tcp.local.",
+        "_noic-beacon._tcp.local.",
     ]
