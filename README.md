@@ -49,8 +49,8 @@ Session lifecycle, which is how API cost stays in check (Grok Voice is billed pe
 Python 3.10+ and a working microphone / speaker are enough.
 
 ```bash
-git clone https://github.com/oriondevelopment-bit/grok-spot grok-spot
-cd grok-spot
+git clone https://github.com/oriondevelopment-bit/noic-beacon noic-beacon
+cd noic-beacon
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[ui,dev]"
@@ -79,7 +79,20 @@ grok-spot --demo-settings
 grok-spot --demo-usage
 ```
 
-Guided hardware installer (dry-run by default — will not flash):
+One-click hardware installer (local web wizard at `http://127.0.0.1:8760/` — dry-run by default, will not flash):
+
+```bash
+# Double-click, or:
+./Install-NOIC-Beacon.command          # macOS
+# Windows: Install-NOIC-Beacon.bat
+sh install-noic-beacon.sh              # Linux
+# or:
+noic-beacon-installer --dry-run --no-browser
+```
+
+The wizard never lets an LLM invent flash commands. Tick the DIY waiver, plug in, hold Mute + Volume Down, then run the hardcoded backup → TECHO5 → deploy → Wi-Fi/key → verify stages. Beginner kit: [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md).
+
+CLI installer (same dry-run default):
 
 ```bash
 sh installer/setup.sh                  # Windows: powershell -File installer\setup.ps1
@@ -304,7 +317,7 @@ The test suite covers SQLite memory, timers / reminders / todos / scheduler expi
 python scripts/dry_run_check.py
 ```
 
-More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
+More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md) · [`docs/VIDEO_SHOT_LIST.md`](docs/VIDEO_SHOT_LIST.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
 
 ## Configuration reference
 

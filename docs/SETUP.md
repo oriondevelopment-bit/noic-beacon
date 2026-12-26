@@ -27,7 +27,16 @@ grok-spot --demo-settings          # Settings overlay
 grok-spot --demo-usage             # Usage & Reset ring
 ```
 
-## 2. Guided installer
+## 2. Guided installer (GUI first)
+
+Double-click `Install-NOIC-Beacon.command` (macOS), `Install-NOIC-Beacon.bat`
+(Windows), or `install-noic-beacon.sh` (Linux). The local wizard opens at
+**http://127.0.0.1:8760/**. Tick the DIY waiver at https://noicsurvival.com/terms,
+plug in a Micro-USB **data** cable, hold Mute + Volume Down until the card turns
+green, then run the hardcoded backup → TECHO5 → deploy → Wi-Fi/key → verify
+pipeline. Beginner kit: [`INSTALL_KIT.md`](INSTALL_KIT.md).
+
+CLI (same dry-run default):
 
 ```bash
 sh installer/setup.sh              # Windows: powershell -File installer\setup.ps1

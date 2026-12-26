@@ -58,10 +58,11 @@ noic-beacon = "grok_spot.cli:main"
 noic-beacon-setup = "grok_spot.installer.cli:main"
 noic-beacon-watch = "grok_spot.watcher:main"
 noic-beacon-firewall = "grok_spot.firewall:main"
+noic-beacon-installer = "grok_spot.installer.gui:main"
 
 [project.urls]
-Homepage = "https://github.com/oriondevelopment-bit/grok-spot"
-Documentation = "https://github.com/oriondevelopment-bit/grok-spot#readme"
+Homepage = "https://github.com/oriondevelopment-bit/noic-beacon"
+Documentation = "https://github.com/oriondevelopment-bit/noic-beacon#readme"
 
 [tool.setuptools.packages.find]
 where = ["src"]
