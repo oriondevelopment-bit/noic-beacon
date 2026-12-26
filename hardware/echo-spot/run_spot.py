@@ -22,11 +22,24 @@ import numpy as np
 import pygame
 import yaml
 from dotenv import load_dotenv
-from grok_spot.audio import AudioIO, apply_gain, rms_level
+from grok_spot.audio import (
+    ECHO_GUARD_TAIL_S,
+    AudioIO,
+    apply_gain,
+    convert_spot_playback,
+    rms_level,
+    should_mute_mic_for_echo,
+)
 from grok_spot.bot_face import draw_grok_bot, load_fonts
 from grok_spot.config import load_config
 from grok_spot.daemon import GrokSpotDaemon
 from grok_spot.settings_ui import draw_companion_steps, draw_settings_page
+from grok_spot.hardware import (
+    BRIGHTNESS_STEP,
+    apply_backlight,
+    brightness_to_pct,
+    clamp_brightness,
+)
 from grok_spot.spot_settings import (
     SettingsState,
     apply_action,
@@ -81,7 +94,7 @@ def persist_settings(*, voice: str, persona: str, language: str, **extra) -> Non
             language=language,
             **{k: v for k, v in extra.items() if k in {
                 "smarthome_enabled", "mesh_enabled", "auto_failover", "companion_enabled",
-                "firewall_enabled", "intercom_enabled",
+                "firewall_enabled", "intercom_enabled", "brightness",
             }},
         )
         logger.info("Saved settings to %s (voice=%s persona=%s lang=%s)", CONFIG_PATH, voice, persona, language)
@@ -100,6 +113,22 @@ class SpotAudioIO(AudioIO):
         self._in_rate = 16000
         self._api_rate = int(config.sample_rate or 24000)
         self._hw_out_rate = 48000
+        # Echo guard: keep the mic gated while speaker audio is still draining
+        # from the ALSA buffer, plus a short tail for room reverb.
+        self._play_hold_until = 0.0
+        self._play_tail_s = ECHO_GUARD_TAIL_S
+        self._out_pending = bytearray()
+        # Raw 16 kHz mic tap for the local wake-word spotter (before echo mute).
+        self._raw_listener = None
+
+    def set_raw_listener(self, callback) -> None:
+        self._raw_listener = callback
+
+    def playback_active(self) -> bool:
+        with self._lock:
+            draining = bool(self._out_pending) or not self._output_queue.empty()
+            speaking = self._speaking
+        return speaking or draining or time.monotonic() < self._play_hold_until
 
     def _spawn_aplay(self):
         return subprocess.Popen(
@@ -179,6 +208,18 @@ class SpotAudioIO(AudioIO):
             s24 = b[:, :4, 0] | (b[:, :4, 1] << 8) | (b[:, :4, 2] << 16)
             s24 = np.where(s24 >= 0x800000, s24 - 0x1000000, s24)
             mono = np.mean(s24, axis=1) / 16.0
+            listener = self._raw_listener
+            if listener is not None:
+                try:
+                    with self._lock:
+                        hw_muted = self._hardware_muted
+                    if hw_muted:
+                        raw16 = b"\x00\x00" * chunk_frames
+                    else:
+                        raw16 = np.clip(mono, -32768, 32767).astype(np.int16).tobytes()
+                    listener(raw16)
+                except Exception:
+                    pass
             if self._in_rate != self._api_rate:
                 mono = np.interp(x, xp, mono)
             captured = np.clip(mono, -32768, 32767).astype(np.int16).tobytes()
@@ -190,9 +231,17 @@ class SpotAudioIO(AudioIO):
                 mute_mic = self.config.mute_mic_while_speaking
                 duck_gain = self.config.duck_gain
             processed = captured
-            if muted or (speaking and mute_mic):
+            with self._lock:
+                draining = bool(self._out_pending) or not self._output_queue.empty()
+            playback_active = draining or time.monotonic() < self._play_hold_until
+            if should_mute_mic_for_echo(
+                muted=muted,
+                speaking=speaking,
+                playback_active=playback_active,
+                mute_mic=mute_mic,
+            ):
                 processed = b"\x00" * len(captured)
-            elif speaking and duck:
+            elif (speaking or playback_active) and duck:
                 processed = apply_gain(captured, duck_gain)
             self.last_input_level = rms_level(processed)
             if frames_read == 1:
@@ -211,39 +260,65 @@ class SpotAudioIO(AudioIO):
                 except Exception:
                     pass
 
+    def _write_out(self, data: bytes) -> bool:
+        if self._out_proc is None or self._out_proc.poll() is not None:
+            logger.warning("SpotAudioIO respawning aplay")
+            self._out_proc = self._spawn_aplay()
+        try:
+            self._out_proc.stdin.write(data)
+            return True
+        except Exception as exc:
+            logger.warning("SpotAudioIO aplay write error: %s", exc)
+            try:
+                self._out_proc.terminate()
+            except Exception:
+                pass
+            self._out_proc = None
+            return False
+
+    def _convert_out(self, chunk: bytes) -> bytes:
+        return convert_spot_playback(chunk, api_rate=self._api_rate, hw_out_rate=self._hw_out_rate)
+
     def _playback_loop(self) -> None:
+        # The persistent aplay on hw:0,23 underruns (and can replay stale ring
+        # buffer audio) whenever nothing is written. Feed fixed 20 ms blocks at
+        # the hardware rate, padding with silence when the queue is idle.
+        block_frames = int(self._hw_out_rate * 0.02)
+        block_bytes = block_frames * 2 * 2
+        silence = b"\x00" * block_bytes
+        next_t = time.monotonic()
         while self._running:
-            try:
-                chunk = self._output_queue.get(timeout=0.04)
-            except queue.Empty:
-                self.last_output_level = 0.0
-                continue
-            self.last_output_level = rms_level(chunk)
-            samples = np.frombuffer(chunk, dtype=np.int16)
-            if samples.size == 0:
-                continue
-            if self._api_rate == 24000 and self._hw_out_rate == 48000:
-                s = samples.astype(np.float32)
-                up = np.empty(s.size * 2, dtype=np.float32)
-                up[0::2] = s
-                up[1:-1:2] = 0.5 * (s[:-1] + s[1:])
-                up[-1] = s[-1]
-                s16 = np.clip(up, -32768, 32767).astype(np.int16)
-            else:
-                s16 = samples
-            stereo = np.column_stack((s16, s16)).reshape(-1).tobytes()
-            if self._out_proc is None or self._out_proc.poll() is not None:
-                logger.warning("SpotAudioIO respawning aplay")
-                self._out_proc = self._spawn_aplay()
-            try:
-                self._out_proc.stdin.write(stereo)
-            except Exception as exc:
-                logger.warning("SpotAudioIO aplay write error: %s", exc)
+            while True:
                 try:
-                    self._out_proc.terminate()
-                except Exception:
-                    pass
-                self._out_proc = None
+                    chunk = self._output_queue.get_nowait()
+                except queue.Empty:
+                    break
+                self.last_output_level = rms_level(chunk)
+                self._out_pending.extend(self._convert_out(chunk))
+            if self._out_pending:
+                data = bytes(self._out_pending[:block_bytes])
+                del self._out_pending[:block_bytes]
+                if len(data) < block_bytes:
+                    data += silence[len(data):]
+                audible = True
+            else:
+                data = silence
+                audible = False
+                self.last_output_level = 0.0
+            self._write_out(data)
+            if audible or self._out_pending or not self._output_queue.empty():
+                self._play_hold_until = time.monotonic() + self._play_tail_s
+            next_t += 0.02
+            delay = next_t - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            elif delay < -0.2:
+                next_t = time.monotonic()
+
+    def clear_playback(self) -> None:
+        super().clear_playback()
+        with self._lock:
+            self._out_pending.clear()
 
     def stop(self) -> None:
         self._running = False
@@ -354,6 +429,17 @@ class SpotControls:
             client.goodbye_requested = True
             self.ui.update(caption=f"Applying {self.voice_label}...")
 
+    def set_brightness(self, value: int) -> int:
+        value = clamp_brightness(value)
+        self.settings.brightness = value
+        apply_backlight(value)
+        pct = brightness_to_pct(value)
+        self.ui.update(caption=f"Brightness {pct}%")
+        self.daemon.companion.update_status(brightness=value)
+        persist_settings(**snapshot_persist(self.settings))
+        logger.info("Brightness -> %d (%d%%)", value, pct)
+        return value
+
     def set_volume(self, new_pcm: int) -> None:
         self.settings.pcm = max(55, min(155, new_pcm))
         pct = self.volume_pct
@@ -400,6 +486,13 @@ class SpotControls:
     def handle_tap(self, x: int, y: int) -> None:
         now = time.monotonic()
         if not self.settings_open:
+            # Tap while Grok is talking = instant stop (tactile barge-in backup).
+            try:
+                if self.daemon.request_barge_in("touchscreen tap"):
+                    logger.info("Touch (%d,%d) -> barge-in (stop speaking)", x, y)
+                    return
+            except Exception as exc:
+                logger.debug("barge-in tap check failed: %s", exc)
             self.settings_open = True
             self.settings.page = "main"
             self.settings_last_touch = now
@@ -434,6 +527,16 @@ class SpotControls:
                 self.audio.play_tone([(392.0, 0.035)], amp=0.10)
                 self.flush_session_if_dirty()
                 logger.info("Touch (%d,%d) -> close settings", x, y)
+            return
+
+        if self.settings.page == "display":
+            if action == "bright_down":
+                self.set_brightness(self.settings.brightness - BRIGHTNESS_STEP)
+            elif action == "bright_up":
+                self.set_brightness(self.settings.brightness + BRIGHTNESS_STEP)
+            elif action == "back":
+                self.settings.page = "more"
+                self.audio.play_tone([(392.0, 0.035)], amp=0.10)
             return
 
         caption = apply_action(self.settings, action)
@@ -663,6 +766,10 @@ async def main() -> None:
     controls.settings.companion_enabled = loaded.companion_enabled
     controls.settings.firewall_enabled = loaded.firewall_enabled
     controls.settings.intercom_enabled = loaded.intercom_enabled
+    controls.settings.brightness = loaded.brightness
+    apply_backlight(loaded.brightness)
+    daemon.companion.update_status(brightness=loaded.brightness)
+    daemon.on_brightness = controls.set_brightness
     daemon.firewall.policy.enabled = loaded.firewall_enabled
     daemon.intercom.enabled = loaded.intercom_enabled
     daemon.smarthome.enabled = loaded.smarthome_enabled

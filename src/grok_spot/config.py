@@ -40,6 +40,14 @@ DEFAULTS: dict[str, Any] = {
             "threshold": 0.5,
             "inference_framework": "onnx",
         },
+        "sherpa_kws": {
+            "worker": "/data/grok-spot/kws_worker.py",
+            "model_dir": "/data/grok-spot/models/kws-gigaspeech-3.3m",
+            "threshold": 0.20,
+            "score": 1.5,
+            "cooldown_seconds": 0.8,
+            "idle_timeout_seconds": 10,
+        },
     },
     "audio": {
         "input_device": None,
@@ -107,7 +115,7 @@ DEFAULTS: dict[str, Any] = {
         "plugin": None,
     },
     "usage": {"allowance_minutes": 300, "reset_day": 1},
-    "spot": {"language": "English", "hostname": "grok-spot"},
+    "spot": {"language": "English", "hostname": "grok-spot", "brightness": 200},
     "ui": {
         "enabled": True,
         "size": 480,
@@ -125,6 +133,7 @@ DEFAULTS: dict[str, Any] = {
     "hardware": {
         "echo_spot": False,
         "mute_sysfs": "/sys/devices/soc/10010000.keypad/privacy_state",
+        "backlight_sysfs": "/sys/class/leds/lcd-backlight/brightness",
     },
     "logging": {"level": "INFO"},
 }

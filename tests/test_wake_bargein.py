@@ -1,0 +1,167 @@
+import ast
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from grok_spot.audio import (
+    ECHO_GUARD_TAIL_S,
+    AudioConfig,
+    NullAudioIO,
+    convert_spot_playback,
+    playback_block_bytes,
+    should_mute_mic_for_echo,
+)
+from grok_spot.config import load_config
+from grok_spot.realtime import RealtimeClient
+from grok_spot.wake import SherpaKwsDetector, build_wake_detector
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def test_kws_worker_is_valid_and_spots_grok() -> None:
+    path = REPO / "hardware" / "echo-spot" / "kws_worker.py"
+    source = path.read_text(encoding="utf-8")
+    ast.parse(source)
+    assert "G RO K @GROK" in source
+    assert "sherpa_onnx" in source
+    assert "NOIC_KWS_THRESHOLD" in source
+
+
+def test_sherpa_kws_backend_consume_clear_and_raw_tap() -> None:
+    det = build_wake_detector("sherpa_kws", sherpa_cfg={"threshold": 0.2, "idle_timeout_seconds": 10})
+    assert isinstance(det, SherpaKwsDetector)
+    assert det.name == "sherpa_kws"
+    assert det.consume() is False
+    det.trigger()
+    assert det.consume() is True
+    assert det.consume() is False
+    det.trigger()
+    det.clear()
+    assert det.consume() is False
+
+    class FakeAudio:
+        def __init__(self) -> None:
+            self.cb = None
+
+        def set_raw_listener(self, callback) -> None:
+            self.cb = callback
+
+    audio = FakeAudio()
+    det._running = True
+    assert det.attach_audio(audio) is True
+    assert callable(audio.cb)
+    audio.cb(b"\x00\x00" * 8)
+    assert det._queue.qsize() == 1
+    det.feed_audio(b"\x01\x00" * 8, 24000)
+    assert det._queue.qsize() == 1  # attached: feed_audio is ignored
+    cmd = det._command()
+    assert det.worker in cmd
+    assert "-u" in cmd
+
+
+def test_echo_guard_mute_and_paced_playback_helpers() -> None:
+    assert ECHO_GUARD_TAIL_S == 0.45
+    assert playback_block_bytes() == 3840
+    assert should_mute_mic_for_echo(muted=False, speaking=False, playback_active=True, mute_mic=True) is True
+    assert should_mute_mic_for_echo(muted=False, speaking=True, playback_active=False, mute_mic=True) is True
+    assert should_mute_mic_for_echo(muted=True, speaking=False, playback_active=False, mute_mic=False) is True
+    assert should_mute_mic_for_echo(muted=False, speaking=False, playback_active=False, mute_mic=True) is False
+    pcm = np.array([0, 1000, -1000], dtype=np.int16).tobytes()
+    stereo = convert_spot_playback(pcm)
+    samples = np.frombuffer(stereo, dtype=np.int16)
+    assert samples.size == 12  # 3 mono -> 6 upsampled -> stereo pairs
+    assert convert_spot_playback(b"") == b""
+
+
+def test_null_audio_playback_active_and_clear() -> None:
+    audio = NullAudioIO(AudioConfig())
+    audio.start()
+    assert audio.playback_active() is False
+    audio.set_speaking(True)
+    assert audio.playback_active() is True
+    audio.set_speaking(False)
+    audio.play(b"\x00\x00" * 16)
+    assert audio.playback_active() is True
+    audio.clear_playback()
+    assert audio.playback_active() is False
+
+
+def test_spot_audio_echo_guard_playback_active() -> None:
+    import importlib.util
+    import time
+
+    spec = importlib.util.spec_from_file_location(
+        "echo_spot_run_spot",
+        REPO / "hardware" / "echo-spot" / "run_spot.py",
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    audio = mod.SpotAudioIO(AudioConfig())
+    assert audio._play_tail_s == 0.45
+    audio._play_hold_until = time.monotonic() + 0.2
+    assert audio.playback_active() is True
+    audio._play_hold_until = 0.0
+    assert audio.playback_active() is False
+    audio._out_pending.extend(b"\x00\x00")
+    assert audio.playback_active() is True
+    audio.clear_playback()
+    assert not audio._out_pending
+
+
+@pytest.mark.asyncio
+async def test_cancel_response_drops_in_flight_audio(tools) -> None:
+    chunks: list[bytes] = []
+    client = RealtimeClient(
+        url="wss://example.invalid",
+        api_key="test",
+        instructions="test",
+        voice="ara",
+        tools=tools,
+        on_audio=chunks.append,
+    )
+    client.ws = None
+    await client.cancel_response()
+    assert client._drop_audio is True
+    assert client.state.speaking is False
+    await client.handle_event({"type": "response.output_audio.delta", "delta": "AAA="})
+    assert chunks == []
+    await client.handle_event({"type": "response.done"})
+    assert client._drop_audio is False
+    assert client._response_active is False
+
+
+def test_daemon_barge_in_and_sherpa_idle_timeout(tmp_path, monkeypatch) -> None:
+    from grok_spot.daemon import GrokSpotDaemon
+    from grok_spot.realtime import SessionState
+
+    monkeypatch.setenv("GROK_SPOT_DB", str(tmp_path / "spot.db"))
+    cfg_path = tmp_path / "config.yaml"
+    cfg_path.write_text(
+        "wake:\n  backend: sherpa_kws\nspot:\n  brightness: 180\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_path, load_env=False, overrides={"headless": True})
+    daemon = GrokSpotDaemon(cfg, use_null_audio=True)
+    try:
+        assert daemon.wake.name == "sherpa_kws"
+        assert daemon.companion.brightness == 180
+        assert daemon.request_barge_in("tap") is False
+        daemon._active_client = type("C", (), {"state": SessionState(speaking=True)})()
+        assert daemon.is_speaking_now() is True
+        assert daemon.request_barge_in("touchscreen tap") is True
+        assert daemon._barge_in_requested is True
+        assert daemon._barge_in_source == "touchscreen tap"
+        idle = float(
+            (daemon.config.section("wake").get("sherpa_kws") or {}).get("idle_timeout_seconds") or 10
+        )
+        assert idle == 10
+        daemon._apply_brightness(12, persist=True)
+        saved = cfg_path.read_text(encoding="utf-8")
+        assert "brightness: 25" in saved
+        assert daemon.companion.brightness == 25
+    finally:
+        daemon.memory.close()
+        daemon.tasks.close()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
@@ -82,6 +83,11 @@ class RealtimeClient:
         self._recv_task: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self.goodbye_requested = False
+        # Barge-in: after response.cancel, drop audio deltas of the cancelled
+        # response until the server finishes it or a new response starts.
+        self._drop_audio = False
+        self._cancel_sent_at = 0.0
+        self._response_active = False
 
     def session_payload(self) -> dict[str, Any]:
         return build_session_update(
@@ -100,6 +106,20 @@ class RealtimeClient:
         if self.ws is None:
             raise RuntimeError("websocket is not connected")
         await self.ws.send(json.dumps(payload))
+
+    async def cancel_response(self) -> None:
+        """Stop the current spoken response (wake-word / tap barge-in)."""
+        self._drop_audio = True
+        self._cancel_sent_at = time.monotonic()
+        self.state.speaking = False
+        self.state.thinking = False
+        if self.ws is None:
+            return
+        try:
+            await self.send_json({"type": "response.cancel"})
+            logger.info("sent response.cancel (barge-in)")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("response.cancel failed: %s", exc)
 
     async def send_audio(self, pcm16: bytes) -> None:
         if not pcm16 or self.ws is None:
@@ -177,6 +197,8 @@ class RealtimeClient:
             return
 
         if event_type in AUDIO_DELTA_EVENTS or event_type == "binary.audio":
+            if self._drop_audio:
+                return  # cancelled response: discard in-flight audio
             audio = event.get("audio") if event_type == "binary.audio" else decode_audio_delta(event)
             self.state.speaking = True
             self.state.thinking = False
@@ -208,6 +230,9 @@ class RealtimeClient:
             return
 
         if event_type == "input_audio_buffer.speech_started":
+            if self._drop_audio and not self._response_active:
+                # New user turn after a cancel whose response had already ended.
+                self._drop_audio = False
             self.state.listening = True
             self.state.thinking = False
             if self.state.speaking:
@@ -225,6 +250,11 @@ class RealtimeClient:
             return
 
         if event_type == "response.created":
+            self._response_active = True
+            # A response created well after the cancel is a new turn; one created
+            # right after it is the response we just cancelled.
+            if self._drop_audio and time.monotonic() - self._cancel_sent_at > 1.5:
+                self._drop_audio = False
             self.state.thinking = True
             self.state.assistant_transcript = ""
             self._notify()
@@ -240,6 +270,8 @@ class RealtimeClient:
             return
 
         if event_type == "response.done":
+            self._response_active = False
+            self._drop_audio = False
             self.state.speaking = False
             self.state.thinking = False
             if self.state.awaiting_tool_followup:

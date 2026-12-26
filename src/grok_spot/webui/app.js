@@ -61,6 +61,9 @@ function applyStatus(snap) {
   const vol = Number(snap.volume_pct || 0);
   $("volume").value = String(vol);
   $("vol-n").textContent = `${vol}%`;
+  const bright = Number(snap.brightness_pct != null ? snap.brightness_pct : 78);
+  $("brightness").value = String(bright);
+  $("bright-n").textContent = `${bright}%`;
   setToggle($("mute"), !snap.muted, "Mic live", "Muted");
   const sm = (snap.smarthome && snap.smarthome.enabled) !== false;
   setToggle($("smarthome"), sm, "Smart home on", "Smart home off");
@@ -112,6 +115,11 @@ function bind() {
   $("language").addEventListener("change", (e) => patch({ language: e.target.value }));
   $("volume").addEventListener("change", (e) => patch({ volume_pct: Number(e.target.value) }));
   $("volume").addEventListener("input", (e) => { $("vol-n").textContent = `${e.target.value}%`; });
+  $("brightness").addEventListener("input", (e) => { $("bright-n").textContent = `${e.target.value}%`; });
+  $("brightness").addEventListener("change", async (e) => {
+    await sendJSON("/api/brightness", { brightness_pct: Number(e.target.value) });
+    await refresh();
+  });
   $("mute").addEventListener("click", () => patch({ muted: $("mute").dataset.on === "1" }));
   $("smarthome").addEventListener("click", () => patch({ smarthome_enabled: $("smarthome").dataset.on !== "1" }));
   $("mesh").addEventListener("click", () => patch({ mesh_enabled: $("mesh").dataset.on !== "1" }));

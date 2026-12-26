@@ -26,7 +26,7 @@ voice:
   sample_rate: 24000
 
 wake:
-  # keyboard | openwakeword | always_on
+  # keyboard | openwakeword | always_on | sherpa_kws (offline "Grok" on Echo Spot)
   backend: keyboard
   ptt_keys:
     - space
@@ -43,6 +43,13 @@ wake:
       - hey_jarvis
     threshold: 0.5
     inference_framework: onnx
+  sherpa_kws:
+    worker: /data/grok-spot/kws_worker.py
+    model_dir: /data/grok-spot/models/kws-gigaspeech-3.3m
+    threshold: 0.20
+    score: 1.5
+    cooldown_seconds: 0.8
+    idle_timeout_seconds: 10   # post-playback return to wake-word-only IDLE
 
 audio:
   input_device: null
@@ -147,6 +154,7 @@ usage:
 spot:
   language: English
   hostname: grok-spot        # live-device mDNS; noic-beacon.local is advertised too
+  brightness: 200            # 25–255 (10%–100%) Echo Spot lcd-backlight; default ~78%
 
 ui:
   enabled: true
@@ -166,6 +174,7 @@ hardware:
   # Set true on a rooted Echo Spot 1st gen (VN94DQ / rook)
   echo_spot: false
   mute_sysfs: /sys/devices/soc/10010000.keypad/privacy_state
+  backlight_sysfs: /sys/class/leds/lcd-backlight/brightness
 
 logging:
   level: INFO

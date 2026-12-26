@@ -14,6 +14,7 @@ def test_static_webui_is_vanilla() -> None:
     assert index and css and js
     html = index[0].decode("utf-8")
     assert "NOIC BEACON" in html
+    assert "id=\"brightness\"" in html
     assert "webpack" not in html
     assert is_ui_path("/")
     assert is_ui_path("/ui/app.js")
