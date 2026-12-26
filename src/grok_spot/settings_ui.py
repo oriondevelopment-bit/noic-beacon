@@ -84,16 +84,17 @@ def draw_more(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(176, 198, 126, 50), (22, 34, 52), (110, 185, 225), "MALE")
     _pill(pygame, surf, fonts, pygame.Rect(314, 198, 96, 50), (22, 34, 52), (110, 185, 225), "NEUTRAL")
 
-    _pill(pygame, surf, fonts, pygame.Rect(68, 264, 162, 50), (32, 48, 28), GOLD, "USAGE")
+    _pill(pygame, surf, fonts, pygame.Rect(68, 264, 96, 50), (32, 48, 28), GOLD, "USAGE")
+    _pill(pygame, surf, fonts, pygame.Rect(176, 264, 126, 50), (22, 34, 52), (110, 185, 225), "SCREEN")
     comp_bg = ON_BG if state.companion_enabled else OFF_BG
     _pill(
         pygame,
         surf,
         fonts,
-        pygame.Rect(248, 264, 164, 50),
+        pygame.Rect(314, 264, 96, 50),
         comp_bg,
         LIVE_BD if state.companion_enabled else MUTE_BD,
-        "COMPANION" if state.companion_enabled else "COMP OFF",
+        "COMP" if state.companion_enabled else "OFF",
     )
     _pill(pygame, surf, fonts, pygame.Rect(52, 338, 112, 52), (22, 34, 52), (110, 185, 225), "MEMORY")
     _pill(pygame, surf, fonts, pygame.Rect(176, 338, 128, 52), (32, 64, 88), CYAN, "BACK")
@@ -220,6 +221,26 @@ def draw_firewall_panel(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
 
 
+def draw_display(pygame, surf, fonts, state: SettingsState) -> None:
+    """Brightness − / % / + on the round 480×480 Display page."""
+    title_f, btn_f, small_f = fonts
+    surf.fill((*PANEL, 255) if surf.get_flags() & pygame.SRCALPHA else PANEL)
+    pygame.draw.circle(surf, RING, (240, 240), 234, 3)
+    t = title_f.render("DISPLAY", True, CYAN)
+    surf.blit(t, t.get_rect(center=(240, 68)))
+    sub = small_f.render("Screen brightness  •  10%–100%", True, DIM)
+    surf.blit(sub, sub.get_rect(center=(240, 100)))
+
+    _pill(pygame, surf, fonts, pygame.Rect(72, 130, 90, 50), PILL_BG, PILL_BD, "−")
+    _pill(pygame, surf, fonts, pygame.Rect(318, 130, 90, 50), PILL_BG, PILL_BD, "+")
+    bright_txt = btn_f.render(f"{state.brightness_pct}%", True, ICE)
+    surf.blit(bright_txt, bright_txt.get_rect(center=(240, 155)))
+
+    note = small_f.render("Live backlight  •  saved to config.yaml", True, DIM)
+    surf.blit(note, note.get_rect(center=(240, 248)))
+    _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
+
+
 def draw_settings_page(
     pygame,
     surf,
@@ -240,5 +261,8 @@ def draw_settings_page(
         return
     if state.page == "more":
         draw_more(pygame, surf, fonts, state)
+        return
+    if state.page == "display":
+        draw_display(pygame, surf, fonts, state)
         return
     draw_settings(pygame, surf, fonts, state)

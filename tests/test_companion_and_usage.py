@@ -35,6 +35,8 @@ def test_companion_http_status(tmp_path) -> None:
         url = f"http://127.0.0.1:{server.port}"
         status = get_json(f"{url}/status")
         assert status["companion"]["busy"] is True
+        assert status["brightness"] == 200
+        assert status["brightness_pct"] == 78
         post_json(f"{url}/companion/complete", {"title": "Done"})
         status = get_json(f"{url}/status")
         assert status["wink"] is True

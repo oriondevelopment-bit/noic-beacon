@@ -46,6 +46,16 @@ class BaseWakeDetector:
             self._event.clear()
         return fired
 
+    def consume(self) -> bool:
+        """Non-blocking: True if a wake word arrived since the last check."""
+        if self._event.is_set():
+            self._event.clear()
+            return True
+        return False
+
+    def clear(self) -> None:
+        self._event.clear()
+
     def feed_audio(self, pcm16: bytes, sample_rate: int) -> None:
         return None
 
@@ -176,14 +186,216 @@ class OpenWakeWordDetector(BaseWakeDetector):
                 break
 
 
+class SherpaKwsDetector(BaseWakeDetector):
+    """Offline "Grok" wake word via a long-lived sherpa-onnx helper process.
+
+    The helper (/data/grok-spot/kws_worker.py) runs under the glibc Python in
+    /data/grok-spot/glibc-py, reads raw 16 kHz mono int16 PCM on stdin and prints
+    one JSON line {"keyword": ...} per detection. Raw mic frames are pushed here
+    straight from the capture thread (before the echo-guard mute), so the wake
+    word is heard even while the speaker is playing and the uplink is muted.
+    """
+
+    name = "sherpa_kws"
+    GLIBC = "/data/grok-spot/glibc-py"
+
+    def __init__(
+        self,
+        worker: str = "/data/grok-spot/kws_worker.py",
+        model_dir: str = "/data/grok-spot/models/kws-gigaspeech-3.3m",
+        threshold: float = 0.20,
+        score: float = 1.5,
+        cooldown: float = 0.8,
+    ):
+        super().__init__()
+        import queue as _queue
+
+        self.worker = worker
+        self.model_dir = model_dir
+        self.threshold = threshold
+        self.score = score
+        self.cooldown = cooldown
+        self._queue: "_queue.Queue[bytes]" = _queue.Queue(maxsize=50)
+        self._proc = None
+        self._threads: list[threading.Thread] = []
+        self._last_hit = 0.0
+        self._hits = 0
+        self.ready = False
+        self.attached = False
+
+    def _command(self) -> list[str]:
+        root = f"{self.GLIBC}/root"
+        lib = f"{root}/usr/lib/aarch64-linux-gnu"
+        return [
+            f"{lib}/ld-linux-aarch64.so.1",
+            "--library-path", lib,
+            f"{root}/usr/bin/python3.13",
+            "-u", self.worker,
+        ]
+
+    def _spawn(self) -> None:
+        import os
+        import subprocess
+
+        env = dict(os.environ)
+        env["NOIC_KWS_MODEL"] = self.model_dir
+        env["NOIC_KWS_THRESHOLD"] = str(self.threshold)
+        env["NOIC_KWS_SCORE"] = str(self.score)
+        env["NOIC_KWS_COOLDOWN"] = str(self.cooldown)
+        self._proc = subprocess.Popen(
+            self._command(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+            env=env,
+        )
+        logger.info("sherpa_kws worker started (pid=%s, model=%s, threshold=%.2f, score=%.1f)",
+                    self._proc.pid, self.model_dir, self.threshold, self.score)
+
+    def start(self) -> None:
+        if self._running:
+            return
+        super().start()
+        try:
+            self._spawn()
+        except Exception as exc:  # noqa: BLE001
+            logger.error("sherpa_kws worker failed to start: %s", exc)
+            self._proc = None
+        for target, name in ((self._writer_loop, "sherpa-kws-writer"), (self._reader_loop, "sherpa-kws-reader")):
+            t = threading.Thread(target=target, name=name, daemon=True)
+            t.start()
+            self._threads.append(t)
+
+    def stop(self) -> None:
+        super().stop()
+        proc = self._proc
+        if proc is not None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    def attach_audio(self, audio) -> bool:
+        setter = getattr(audio, "set_raw_listener", None)
+        if setter is None:
+            return False
+        setter(self.push_raw)
+        self.attached = True
+        return True
+
+    def push_raw(self, pcm16_16k: bytes) -> None:
+        """Called from the mic capture thread with raw (pre echo-mute) 16 kHz audio."""
+        if not self._running or not pcm16_16k:
+            return
+        try:
+            self._queue.put_nowait(pcm16_16k)
+        except Exception:
+            try:
+                self._queue.get_nowait()
+                self._queue.put_nowait(pcm16_16k)
+            except Exception:
+                pass
+
+    def feed_audio(self, pcm16: bytes, sample_rate: int) -> None:
+        # When attached to the capture thread the raw 16 kHz stream is used instead.
+        if self.attached or not pcm16:
+            return
+        if sample_rate != 16000:
+            samples = np.frombuffer(pcm16, dtype=np.int16)
+            if samples.size == 0:
+                return
+            target = max(1, int(round(samples.size * 16000 / float(sample_rate))))
+            x_old = np.linspace(0.0, 1.0, samples.size, endpoint=False)
+            x_new = np.linspace(0.0, 1.0, target, endpoint=False)
+            pcm16 = np.interp(x_new, x_old, samples.astype(np.float32)).astype(np.int16).tobytes()
+        self.push_raw(pcm16)
+
+    def _writer_loop(self) -> None:
+        import queue as _queue
+
+        while self._running:
+            try:
+                chunk = self._queue.get(timeout=0.2)
+            except _queue.Empty:
+                continue
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                continue
+            try:
+                proc.stdin.write(chunk)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("sherpa_kws worker write failed: %s", exc)
+                time.sleep(0.2)
+
+    def _reader_loop(self) -> None:
+        import json
+
+        while self._running:
+            proc = self._proc
+            if proc is None or proc.stdout is None:
+                time.sleep(1.0)
+                if self._running and self._proc is None:
+                    try:
+                        self._spawn()
+                    except Exception:
+                        self._proc = None
+                continue
+            try:
+                line = proc.stdout.readline()
+            except Exception:
+                line = b""
+            if not line:
+                if not self._running:
+                    break
+                logger.warning("sherpa_kws worker exited; restarting")
+                self.ready = False
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                self._proc = None
+                time.sleep(1.0)
+                try:
+                    self._spawn()
+                except Exception as exc:  # noqa: BLE001
+                    logger.error("sherpa_kws worker restart failed: %s", exc)
+                    self._proc = None
+                continue
+            try:
+                msg = json.loads(line.decode("utf-8", "replace").strip() or "{}")
+            except Exception:
+                continue
+            if msg.get("ready"):
+                self.ready = True
+                logger.info("sherpa_kws worker ready (offline 'Grok' keyword spotting active)")
+                continue
+            kw = msg.get("keyword")
+            if kw:
+                self._hits += 1
+                self._last_hit = time.monotonic()
+                logger.info("wake word detected locally: %s", kw)
+                self.trigger()
+
+
 def build_wake_detector(
     backend: str,
     *,
     ptt: bool = False,
     keys: list[str] | None = None,
     openwakeword_cfg: dict | None = None,
+    sherpa_cfg: dict | None = None,
 ) -> BaseWakeDetector:
     mode = (backend or "keyboard").lower()
+    if mode in {"sherpa_kws", "sherpa-kws", "sherpa", "kws"}:
+        cfg = sherpa_cfg or {}
+        return SherpaKwsDetector(
+            worker=str(cfg.get("worker") or "/data/grok-spot/kws_worker.py"),
+            model_dir=str(cfg.get("model_dir") or "/data/grok-spot/models/kws-gigaspeech-3.3m"),
+            threshold=float(cfg.get("threshold") or 0.20),
+            score=float(cfg.get("score") or 1.5),
+            cooldown=float(cfg.get("cooldown_seconds") or 0.8),
+        )
     if mode in {"always_on", "always-on", "always"}:
         return AlwaysOnWakeDetector()
     if mode in {"openwakeword", "oww", "wakeword"}:

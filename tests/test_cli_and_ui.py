@@ -2,7 +2,7 @@ from grok_spot.chime import synthesize_chime
 from grok_spot.cli import build_parser
 from grok_spot.config import load_config, normalize_voice
 from grok_spot.ui import circle_mask_alpha
-from grok_spot.wake import AlwaysOnWakeDetector, KeyboardWakeDetector, build_wake_detector
+from grok_spot.wake import AlwaysOnWakeDetector, KeyboardWakeDetector, SherpaKwsDetector, build_wake_detector
 
 
 def test_cli_parser_flags() -> None:
@@ -35,6 +35,9 @@ def test_wake_backends_and_chime() -> None:
     assert always.wait(timeout=0.01) is True
     keyboard = build_wake_detector("keyboard", ptt=True)
     assert isinstance(keyboard, KeyboardWakeDetector)
+    sherpa = build_wake_detector("sherpa_kws")
+    assert isinstance(sherpa, SherpaKwsDetector)
+    assert sherpa.consume() is False
     samples = synthesize_chime(24000)
     assert samples.dtype.name == "int16"
     assert samples.size > 1000

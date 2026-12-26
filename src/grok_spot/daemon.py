@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 from grok_spot.audio import AudioConfig, AudioIO, NullAudioIO, rms_level
 from grok_spot.bundle import export_bundle, import_bundle
@@ -13,7 +13,13 @@ from grok_spot.chime import synthesize_chime
 from grok_spot.companion import CompanionHub, CompanionServer, CompanionStep
 from grok_spot.config import AppConfig, normalize_voice
 from grok_spot.firewall import FirewallEngine, FirewallPolicy, privacy_badge_label, privacy_badge_subtitle
-from grok_spot.hardware import build_hardware
+from grok_spot.hardware import (
+    BRIGHTNESS_DEFAULT,
+    apply_backlight,
+    build_hardware,
+    clamp_brightness,
+    parse_brightness_patch,
+)
 from grok_spot.homeassistant import HomeAssistantClient
 from grok_spot.intercom import IntercomMesh
 from grok_spot.memory import MemoryStore
@@ -106,6 +112,11 @@ class GrokSpotDaemon:
         self.companion = CompanionHub(hostname=config.hostname)
         self.companion_server: CompanionServer | None = None
         self._companion_cfg = companion_cfg
+        self.on_brightness: Callable[[int], None] | None = None
+        saved_brightness = clamp_brightness(config.section("spot").get("brightness", BRIGHTNESS_DEFAULT))
+        self.companion.update_status(
+            brightness=saved_brightness,
+        )
         fw_cfg = dict(config.section("firewall"))
         if config.ha_url and not fw_cfg.get("home_assistant_host"):
             from urllib.parse import urlparse as _urlparse
@@ -163,7 +174,11 @@ class GrokSpotDaemon:
             ptt=config.ptt,
             keys=list(wake_cfg.get("ptt_keys") or ["space", "enter"]),
             openwakeword_cfg=oww,
+            sherpa_cfg=dict(wake_cfg.get("sherpa_kws") or {}),
         )
+        self._active_client: RealtimeClient | None = None
+        self._barge_in_requested = False
+        self._barge_in_source = ""
         self.ui = self._build_ui()
         self._always_on_cooldown = 1.0
         self.scheduler = TaskScheduler(
@@ -306,6 +321,7 @@ class GrokSpotDaemon:
             logger.warning("%s; continuing headless", self.ui.error)
             self.ui = HeadlessUI()
         self.wake.start()
+        attach = getattr(self.wake, "attach_audio", None)
         self.scheduler.start()
         try:
             self.audio.start()
@@ -313,6 +329,12 @@ class GrokSpotDaemon:
             logger.warning("audio device unavailable (%s); continuing with silent I/O", exc)
             self.audio = NullAudioIO(self.audio_config)
             self.audio.start()
+        if attach is not None:
+            try:
+                if attach(self.audio):
+                    logger.info("wake detector %s attached to raw 16 kHz mic stream", self.wake.name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("could not attach wake detector to mic: %s", exc)
 
         self._set_ui(mode="idle", status="idle", caption="")
         try:
@@ -328,13 +350,19 @@ class GrokSpotDaemon:
             await self.shutdown()
 
     async def _idle_until_wake(self) -> None:
+        clear = getattr(self.wake, "clear", None)
+        if clear is not None:
+            clear()  # drop wake hits left over from the session that just ended
         logger.info("idle — waiting for wake (%s)", self.wake.name)
-        self._set_ui(mode="idle", status="waiting")
+        idle_caption = "Say \"Grok\"" if self.wake.name == "sherpa_kws" else ""
+        if self.wake.name == "sherpa_kws":
+            logger.info("IDLE: wake-word-only; no audio is streamed to Grok Voice until 'Grok' is heard")
+        self._set_ui(mode="idle", status="waiting", caption=idle_caption)
         while not self._stop.is_set():
             muted = self.hardware.is_muted()
             self.audio.set_hardware_muted(muted)
             ui_mode = "idle"
-            caption = ""
+            caption = idle_caption
             if self.companion.snapshot().get("wink"):
                 ui_mode = "wink"
                 caption = self.companion.caption
@@ -437,6 +465,9 @@ class GrokSpotDaemon:
             self._set_ui(muted=muted)
         if "volume_pct" in patch:
             self.companion.update_status(volume_pct=int(patch["volume_pct"]))
+        if patch.get("brightness") is not None or patch.get("brightness_pct") is not None:
+            value = parse_brightness_patch(patch, int(self.companion.brightness))
+            self._apply_brightness(value, persist=False)
         if "smarthome_enabled" in patch:
             self.smarthome.enabled = bool(patch["smarthome_enabled"])
         if "mesh_enabled" in patch:
@@ -458,8 +489,21 @@ class GrokSpotDaemon:
                 companion_enabled=bool(self._companion_cfg.get("enabled", True)),
                 firewall_enabled=self.firewall.policy.enabled,
                 intercom_enabled=self.intercom.enabled,
+                brightness=int(self.companion.brightness),
             )
         return {"ok": True, **self.companion.snapshot(), **self._companion_extra()}
+
+    def _apply_brightness(self, value: int, *, persist: bool = True) -> int:
+        """Update live backlight, companion snapshot, and optionally config.yaml."""
+        value = clamp_brightness(value)
+        if self.on_brightness is not None:
+            self.on_brightness(value)
+        else:
+            apply_backlight(value, self.config.section("hardware").get("backlight_sysfs"))
+        self.companion.update_status(brightness=value)
+        if persist and self.config.config_path:
+            persist_settings(self.config.config_path, brightness=value)
+        return value
 
     def export_settings_bundle(self) -> dict[str, Any]:
         raw = dict(self.config.raw)
@@ -482,7 +526,11 @@ class GrokSpotDaemon:
                 mesh_enabled=bool((merged.get("mesh") or {}).get("enabled", False)),
                 firewall_enabled=bool((merged.get("firewall") or {}).get("enabled", True)),
                 intercom_enabled=bool((merged.get("intercom") or {}).get("enabled", True)),
+                brightness=(merged.get("spot") or {}).get("brightness"),
             )
+        brightness = (merged.get("spot") or {}).get("brightness")
+        if brightness is not None:
+            self._apply_brightness(int(brightness), persist=False)
         persona = (merged.get("persona") or {}).get("preset")
         if persona:
             self.apply_persona(str(persona))
@@ -503,6 +551,50 @@ class GrokSpotDaemon:
         self._set_ui(mode="offline", caption=(reply.text or "")[:80])
         await asyncio.sleep(2.0)
 
+    def _speaker_busy(self) -> bool:
+        """True while Grok audio is queued/playing or the echo-guard tail is running."""
+        fn = getattr(self.audio, "playback_active", None)
+        if fn is not None:
+            try:
+                return bool(fn())
+            except Exception:
+                return False
+        return False
+
+    def is_speaking_now(self) -> bool:
+        client = self._active_client
+        if client is None:
+            return False
+        return bool(client.state.speaking) or self._speaker_busy()
+
+    def request_barge_in(self, source: str = "tap") -> bool:
+        """Thread-safe: ask the session loop to stop Grok talking (touchscreen tap)."""
+        if not self.is_speaking_now():
+            return False
+        self._barge_in_source = source
+        self._barge_in_requested = True
+        return True
+
+    def _wake_hit(self) -> bool:
+        consume = getattr(self.wake, "consume", None)
+        if consume is not None:
+            return bool(consume())
+        return False
+
+    async def _barge_in(self, client: RealtimeClient, source: str) -> None:
+        logger.info("barge-in (%s): stopping Grok speech", source)
+        self.audio.clear_playback()
+        await client.cancel_response()
+        self.audio.clear_playback()
+        self.audio.set_speaking(False)
+        tone = getattr(self.audio, "play_tone", None)
+        if tone is not None:
+            try:
+                tone([(1318.5, 0.06), (1760.0, 0.08)], amp=0.16)
+            except Exception:
+                pass
+        self._set_ui(mode="listening", status="listening", caption="Stopped")
+
     async def _run_session(self) -> None:
         decision = self.offline.decide()
         if decision.mode != "online":
@@ -518,6 +610,10 @@ class GrokSpotDaemon:
         self._session_transcripts = []
         last_activity = time.monotonic()
         idle_timeout = self.config.idle_timeout_seconds
+        if self.wake.name == "sherpa_kws":
+            idle_timeout = float(
+                (self.config.section("wake").get("sherpa_kws") or {}).get("idle_timeout_seconds") or 10
+            )
 
         def on_audio(pcm: bytes) -> None:
             self.audio.set_speaking(True)
@@ -539,6 +635,7 @@ class GrokSpotDaemon:
             self.audio.set_speaking(state.speaking)
             self._set_ui(mode=mode, caption=caption[-80:] if caption else "", status=mode)
 
+        self._barge_in_requested = False
         client = RealtimeClient(
             url=self.config.realtime_url,
             api_key=self.config.api_key,
@@ -552,6 +649,7 @@ class GrokSpotDaemon:
             on_interrupt=on_interrupt,
             on_state=on_state,
         )
+        self._active_client = client
         logger.info("opening realtime session %s", self.config.realtime_url)
         self._set_ui(mode="listening", status="connecting")
         try:
@@ -574,7 +672,20 @@ class GrokSpotDaemon:
                     await client.send_audio(chunk)
                     if rms_level(chunk) > 0.04:
                         last_activity = time.monotonic()
-                if client.state.speaking or client.state.listening or client.state.thinking:
+                # Same wake word interrupts Grok mid-sentence (mic uplink stays
+                # echo-muted; the local spotter hears the raw mic instead).
+                hit = self._wake_hit()
+                tap = self._barge_in_requested
+                if hit or tap:
+                    self._barge_in_requested = False
+                    source = self._barge_in_source if tap and not hit else "wake word"
+                    if self.is_speaking_now():
+                        await self._barge_in(client, source)
+                    else:
+                        logger.info("wake word heard during session while not speaking; ignored")
+                    last_activity = time.monotonic()
+                speaker_busy = self._speaker_busy()
+                if speaker_busy or client.state.speaking or client.state.thinking:
                     last_activity = time.monotonic()
                 if client.goodbye_requested:
                     logger.info("goodbye detected; closing session")
@@ -586,6 +697,8 @@ class GrokSpotDaemon:
                     break
                 await asyncio.sleep(0)
         finally:
+            self._active_client = None
+            self._barge_in_requested = False
             await client.close()
             self.audio.set_speaking(False)
             self.audio.clear_playback()

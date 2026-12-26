@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from grok_spot.hardware import BRIGHTNESS_DEFAULT, brightness_to_pct
 from grok_spot.webui import WebUIContext, handle_api, is_ui_path, static_bytes
 
 logger = logging.getLogger("grok_spot.companion")
@@ -53,6 +54,7 @@ class CompanionHub:
         self.mesh_mode = False
         self.wifi = "offline"
         self.volume_pct = 60
+        self.brightness = BRIGHTNESS_DEFAULT
         self.wink_until = 0.0
         self.steps: list[CompanionStep] = []
         self._seq = 0
@@ -76,6 +78,8 @@ class CompanionHub:
                 "mesh_mode": self.mesh_mode,
                 "wifi": self.wifi,
                 "volume_pct": self.volume_pct,
+                "brightness": int(self.brightness),
+                "brightness_pct": brightness_to_pct(self.brightness),
                 "wink": wink,
                 "companion": {
                     "active": active,

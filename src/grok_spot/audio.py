@@ -12,6 +12,44 @@ import numpy as np
 
 logger = logging.getLogger("grok_spot.audio")
 
+# Live-verified on Echo Spot VN94DQ: keep the mic gated this long after the
+# last audible aplay block so ALSA drain + room reverb do not echo into Grok.
+ECHO_GUARD_TAIL_S = 0.45
+PLAYBACK_BLOCK_S = 0.02
+
+
+def convert_spot_playback(chunk: bytes, *, api_rate: int = 24000, hw_out_rate: int = 48000) -> bytes:
+    """Upsample PCM16 mono to stereo at the Echo Spot hardware rate (48 kHz)."""
+    samples = np.frombuffer(chunk, dtype=np.int16)
+    if samples.size == 0:
+        return b""
+    if api_rate == 24000 and hw_out_rate == 48000:
+        s = samples.astype(np.float32)
+        up = np.empty(s.size * 2, dtype=np.float32)
+        up[0::2] = s
+        up[1:-1:2] = 0.5 * (s[:-1] + s[1:])
+        up[-1] = s[-1]
+        s16 = np.clip(up, -32768, 32767).astype(np.int16)
+    else:
+        s16 = samples
+    return np.column_stack((s16, s16)).reshape(-1).tobytes()
+
+
+def playback_block_bytes(hw_out_rate: int = 48000, block_s: float = PLAYBACK_BLOCK_S) -> int:
+    """Stereo S16LE bytes in one paced aplay block (20 ms at 48 kHz = 3840)."""
+    return int(hw_out_rate * block_s) * 2 * 2
+
+
+def should_mute_mic_for_echo(
+    *,
+    muted: bool,
+    speaking: bool,
+    playback_active: bool,
+    mute_mic: bool,
+) -> bool:
+    """True when the uplink should be silence-substituted (mute, speech, or echo guard)."""
+    return muted or ((speaking or playback_active) and mute_mic)
+
 
 def list_devices() -> list[dict[str, Any]]:
     try:
@@ -182,6 +220,12 @@ class AudioIO:
                 self._output_queue.get_nowait()
             except queue.Empty:
                 break
+
+    def playback_active(self) -> bool:
+        """True while queued audio is still draining or the local speaking flag is set."""
+        with self._lock:
+            speaking = self._speaking
+        return speaking or not self._output_queue.empty()
 
     def stop(self) -> None:
         self._running = False

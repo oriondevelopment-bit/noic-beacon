@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from grok_spot.spot_settings import (
+    DISPLAY_HITS,
     MAIN_HITS,
     apply_action,
     hit_test,
@@ -58,3 +59,38 @@ def test_persist_settings_strips_secrets(tmp_path: Path) -> None:
     )
     assert loaded.voice == "Leo"
     assert loaded.language == "French"
+
+
+def test_display_brightness_hitboxes_and_actions(tmp_path: Path) -> None:
+    from grok_spot.hardware import BRIGHTNESS_DEFAULT, BRIGHTNESS_MIN
+    from grok_spot.spot_settings import SettingsState
+
+    assert DISPLAY_HITS["bright_down"] == (68, 128, 166, 184)
+    assert DISPLAY_HITS["bright_up"] == (314, 128, 412, 184)
+    assert hit_test("more", 240, 280) == "display"
+    assert hit_test("display", 100, 150) == "bright_down"
+    assert hit_test("display", 360, 150) == "bright_up"
+    assert hit_test("display", 240, 400) == "back"
+    # Main volume hitboxes stay locked.
+    assert hit_test("main", 100, 150) == "vol_down"
+
+    state = SettingsState()
+    assert state.brightness == BRIGHTNESS_DEFAULT
+    apply_action(state, "more")
+    apply_action(state, "display")
+    assert state.page == "display"
+    apply_action(state, "bright_down")
+    assert state.brightness < BRIGHTNESS_DEFAULT
+    assert "Brightness" in (apply_action(state, "bright_up") or "")
+    state.brightness = 30
+    apply_action(state, "bright_down")
+    assert state.brightness == BRIGHTNESS_MIN
+    apply_action(state, "back")
+    assert state.page == "more"
+
+    path = tmp_path / "config.yaml"
+    persist_settings(path, brightness=40)
+    text = path.read_text(encoding="utf-8")
+    assert "brightness: 40" in text
+    loaded = settings_from_config(__import__("yaml").safe_load(text))
+    assert loaded.brightness == 40

@@ -85,6 +85,8 @@ def handle_api(
                 "language": snap.get("language"),
                 "muted": snap.get("muted"),
                 "volume_pct": snap.get("volume_pct"),
+                "brightness": snap.get("brightness"),
+                "brightness_pct": snap.get("brightness_pct"),
                 "mesh_mode": snap.get("mesh_mode"),
                 "offline": snap.get("offline"),
                 "wifi": snap.get("wifi"),
@@ -92,6 +94,20 @@ def handle_api(
         if method == "POST":
             if not ctx.on_settings:
                 return 501, {"ok": False, "error": "settings apply is not wired"}
+            return 200, ctx.on_settings(body)
+    if route == "/api/brightness":
+        if method == "GET":
+            snap = snapshot()
+            if ctx.extra:
+                snap.update(ctx.extra())
+            return 200, {
+                "ok": True,
+                "brightness": snap.get("brightness"),
+                "brightness_pct": snap.get("brightness_pct"),
+            }
+        if method == "POST":
+            if not ctx.on_settings:
+                return 501, {"ok": False, "error": "brightness apply is not wired"}
             return 200, ctx.on_settings(body)
     if route == "/api/memory":
         if method == "GET":

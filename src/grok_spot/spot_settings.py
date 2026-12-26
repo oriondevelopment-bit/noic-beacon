@@ -14,6 +14,13 @@ from typing import Any
 
 import yaml
 
+from grok_spot.hardware import (
+    BRIGHTNESS_DEFAULT,
+    BRIGHTNESS_STEP,
+    brightness_to_pct,
+    clamp_brightness,
+)
+
 PERSONAS = ["snarky", "helpful", "jarvis", "concise", "pirate"]
 VOICES: list[tuple[str, str]] = [
     ("Ara", "F"),
@@ -56,10 +63,17 @@ MORE_HITS = {
     "voice_f": (66, 196, 166, 250),
     "voice_m": (176, 196, 304, 250),
     "voice_n": (314, 196, 414, 250),
-    "usage": (66, 262, 232, 316),
-    "companion": (246, 262, 414, 316),
+    "usage": (66, 262, 166, 316),
+    "display": (176, 262, 304, 316),
+    "companion": (314, 262, 414, 316),
     "memory": (48, 336, 168, 398),
     "firewall": (312, 336, 432, 398),
+    "back": (0, 336, 479, 479),
+}
+
+DISPLAY_HITS = {
+    "bright_down": (68, 128, 166, 184),
+    "bright_up": (314, 128, 412, 184),
     "back": (0, 336, 479, 479),
 }
 
@@ -99,6 +113,7 @@ def hit_test(page: str, x: int, y: int) -> str | None:
     table = {
         "main": MAIN_HITS,
         "more": MORE_HITS,
+        "display": DISPLAY_HITS,
         "usage": USAGE_HITS,
         "memory": MEMORY_HITS,
         "firewall": FIREWALL_HITS,
@@ -174,6 +189,7 @@ class SettingsState:
     companion_enabled: bool = True
     firewall_enabled: bool = True
     intercom_enabled: bool = True
+    brightness: int = BRIGHTNESS_DEFAULT
     privacy_badge: str | None = None
     memory_lines: list[str] = field(default_factory=list)
     wifi_label: str = "offline"
@@ -183,6 +199,10 @@ class SettingsState:
     @property
     def volume_pct(self) -> int:
         return pcm_to_percent(self.pcm)
+
+    @property
+    def brightness_pct(self) -> int:
+        return brightness_to_pct(self.brightness)
 
     @property
     def voice_label(self) -> str:
@@ -223,6 +243,7 @@ def persist_settings(
     companion_enabled: bool | None = None,
     firewall_enabled: bool | None = None,
     intercom_enabled: bool | None = None,
+    brightness: int | None = None,
     extra_spot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Merge Settings into YAML. Never writes API keys, tokens, or Wi-Fi passwords."""
@@ -241,6 +262,8 @@ def persist_settings(
     spot = data.setdefault("spot", {})
     if language is not None:
         spot["language"] = language
+    if brightness is not None:
+        spot["brightness"] = clamp_brightness(brightness)
     if extra_spot:
         for key, value in extra_spot.items():
             if str(key).lower() not in SECRET_KEYS:
@@ -297,6 +320,7 @@ def settings_from_config(raw: dict[str, Any], *, wifi_label: str = "offline") ->
         companion_enabled=bool(companion.get("enabled", True)),
         firewall_enabled=bool(firewall.get("enabled", True)),
         intercom_enabled=bool(intercom.get("enabled", True)),
+        brightness=clamp_brightness(spot.get("brightness", BRIGHTNESS_DEFAULT)),
         wifi_label=wifi_label,
     )
 
@@ -376,12 +400,27 @@ def apply_action(state: SettingsState, action: str | None) -> str | None:
             state.companion_enabled = not state.companion_enabled
             state.mark_dirty()
             return "Companion on" if state.companion_enabled else "Companion off"
+        if action == "display":
+            state.page = "display"
+            return f"Brightness {state.brightness_pct}%"
         if action == "memory":
             state.page = "memory"
             return "Memory"
         if action == "firewall":
             state.page = "firewall"
             return "Privacy"
+        return None
+    if state.page == "display":
+        if action == "back":
+            state.page = "more"
+            return "IoT & Survival"
+        if action == "bright_down":
+            state.brightness = clamp_brightness(state.brightness - BRIGHTNESS_STEP)
+            return f"Brightness {state.brightness_pct}%"
+        if action == "bright_up":
+            state.brightness = clamp_brightness(state.brightness + BRIGHTNESS_STEP)
+            return f"Brightness {state.brightness_pct}%"
+        return None
     return None
 
 
@@ -396,6 +435,7 @@ def snapshot_persist(state: SettingsState) -> dict[str, Any]:
         "companion_enabled": state.companion_enabled,
         "firewall_enabled": state.firewall_enabled,
         "intercom_enabled": state.intercom_enabled,
+        "brightness": state.brightness,
     }
 
 
