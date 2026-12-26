@@ -1,4 +1,4 @@
-"""Outbound firewall / allowlist policy for a Grok Spot.
+"""Outbound firewall / allowlist policy for NOIC Beacon.
 
 Dry-run and non-destructive by default. The on-device helper lives in
 ``os/firewall/`` and only ever touches nftables table ``inet grok_spot``.
@@ -36,6 +36,7 @@ DEFAULT_ALLOW_HOSTS = (
     "time.nist.gov",
     "homeassistant.local",
     "grok-spot.local",
+    "noic-beacon.local",
     "localhost",
 )
 
@@ -436,7 +437,7 @@ def local_ipv4() -> str | None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="grok-spot-firewall", description="Grok Spot outbound firewall policy (dry-run default).")
+    parser = argparse.ArgumentParser(prog="grok-spot-firewall", description="NOIC Beacon outbound firewall policy (dry-run default).")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--classify", metavar="HOST")

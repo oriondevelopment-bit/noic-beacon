@@ -1,5 +1,5 @@
 # Amazon Alexa / Echo / Fire OS telemetry and voice-service endpoints.
-# Blocking these is the point of a rooted Spot running grok-spot instead of Alexa.
+# Blocking these is the point of a rooted Spot running NOIC Beacon instead of Alexa.
 # This list is hostname-based; the script resolves A/AAAA at apply time.
 
 alexa_voice:

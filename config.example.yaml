@@ -1,4 +1,4 @@
-# grok-spot example configuration
+# NOIC Beacon example configuration (Python package remains grok-spot).
 # Copy to config.yaml and edit. Environment variables override secrets.
 
 api:
@@ -109,7 +109,7 @@ companion:
   port: 8742
   mdns: true
   wink_seconds: 1.6
-  webui: true               # http://grok-spot.local:8742/ phone Settings + memory
+  webui: true               # http://grok-spot.local:8742/ (also noic-beacon.local) phone Settings + memory
 
 firewall:
   # Isolated nftables table inet grok_spot. Default dry-run / non-destructive.
@@ -146,7 +146,7 @@ usage:
 
 spot:
   language: English
-  hostname: grok-spot
+  hostname: grok-spot        # live-device mDNS; noic-beacon.local is advertised too
 
 ui:
   enabled: true

@@ -1,4 +1,4 @@
-"""Guided Grok Spot / NOIC Survival installer (Mac, Linux, Windows)."""
+"""Guided NOIC Beacon / NOIC-Survival LLC installer (Mac, Linux, Windows)."""
 
 from grok_spot.installer.plan import InstallPlan, build_plan, dry_run
 

@@ -1,4 +1,4 @@
-# Grok Spot outbound firewall / allowlist
+# NOIC Beacon outbound firewall / allowlist
 
 Local-Only / Cloud-Disconnected outbound allowlist for a rooted Echo Spot 1st gen.
 Descriptively drops Alexa / Fire OS telemetry hostnames that stock firmware used,
@@ -33,4 +33,4 @@ when the firewall is enabled, **OFFLINE MESH** (Local-Only Mode) when mesh
 failover is active.
 
 Inbound TCP **8742** / **8743** from RFC1918 is allowed so a phone or Mac on the
-same Wi-Fi can open `http://grok-spot.local:8742/`.
+same Wi-Fi can open `http://grok-spot.local:8742/` (also `http://noic-beacon.local:8742/`).

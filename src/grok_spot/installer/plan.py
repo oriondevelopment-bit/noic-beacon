@@ -241,20 +241,20 @@ def build_plan(
         },
         {
             "id": "flash",
-            "title": "Flash TECHO5 + Grok Spot overlay (paused until you opt in)",
+            "title": "Flash TECHO5 + NOIC Beacon overlay (paused until you opt in)",
             "detail": TECHO5_REPO,
             "forbidden": sorted(FORBIDDEN_FLASH),
             "execute": bool(plan.execute_flash),
         },
         {
             "id": "runtime",
-            "title": "Install grok-spot runtime and branded splash",
+            "title": "Install NOIC Beacon runtime and branded splash",
             "detail": "Copy config.yaml, secrets.env, hardware/echo-spot/*, and os/overlay onto the device",
         },
         {
             "id": "verify",
             "title": "Verify on-device (human + device — not this installer)",
-            "detail": "Confirm 480x480 face, mics, speaker, Settings, companion at http://grok-spot.local:8742/status",
+            "detail": "Confirm 480x480 face, mics, speaker, Settings, companion at http://grok-spot.local:8742/status (also noic-beacon.local)",
         },
     ]
     if dry_run:

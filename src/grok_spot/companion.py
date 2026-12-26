@@ -1,4 +1,4 @@
-"""Live Agent Companion Mode: HTTP + WebSocket status hub on grok-spot.local."""
+"""Live Agent Companion Mode: HTTP + WebSocket status hub on grok-spot.local / noic-beacon.local."""
 
 from __future__ import annotations
 
@@ -175,16 +175,24 @@ def make_handler(
         def log_message(self, fmt: str, *args: Any) -> None:
             logger.debug("companion http: " + fmt, *args)
 
-        def _send(self, code: int, payload: dict[str, Any], content_type: str = "application/json") -> None:
+        def _send(
+            self,
+            code: int,
+            payload: dict[str, Any],
+            content_type: str = "application/json",
+            *,
+            head_only: bool = False,
+        ) -> None:
             body = _json_bytes(payload) if content_type.endswith("json") else str(payload).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", f"{content_type}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write(body)
+            if not head_only:
+                self.wfile.write(body)
 
-        def _send_bytes(self, code: int, body: bytes, content_type: str) -> None:
+        def _send_bytes(self, code: int, body: bytes, content_type: str, *, head_only: bool = False) -> None:
             self.send_response(code)
             charset = "" if content_type.startswith("image/") else "; charset=utf-8"
             self.send_header("Content-Type", f"{content_type}{charset}")
@@ -192,7 +200,8 @@ def make_handler(
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(body)
+            if not head_only:
+                self.wfile.write(body)
 
         def _api(self, method: str, body: dict[str, Any] | None = None) -> bool:
             if webui is None:
@@ -220,33 +229,39 @@ def make_handler(
         def do_OPTIONS(self) -> None:  # noqa: N802
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
 
-        def do_GET(self) -> None:  # noqa: N802
+        def _handle_get(self, *, head_only: bool) -> None:
             path = urlparse(self.path).path
             if webui is not None and is_ui_path(self.path) and path not in {"/status"}:
                 static = static_bytes("index.html" if path in {"/", "/ui", "/ui/"} else path)
                 if static:
-                    self._send_bytes(200, static[0], static[1])
+                    self._send_bytes(200, static[0], static[1], head_only=head_only)
                     return
-            if self._api("GET"):
+            if not head_only and self._api("GET"):
                 return
             if path in {"/", "/status"}:
                 snap = hub.snapshot()
                 if extra:
                     snap.update(extra())
-                self._send(200, snap)
+                self._send(200, snap, head_only=head_only)
                 return
             if path == "/health":
-                self._send(200, {"ok": True, "service": "grok-spot"})
+                self._send(200, {"ok": True, "service": "grok-spot"}, head_only=head_only)
                 return
             if path == "/usage":
                 payload = extra() if extra else {}
-                self._send(200, payload.get("usage") or {"source": "local_estimate"})
+                self._send(200, payload.get("usage") or {"source": "local_estimate"}, head_only=head_only)
                 return
-            self._send(404, {"ok": False, "error": "not found"})
+            self._send(404, {"ok": False, "error": "not found"}, head_only=head_only)
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            self._handle_get(head_only=True)
+
+        def do_GET(self) -> None:  # noqa: N802
+            self._handle_get(head_only=False)
 
         def do_PUT(self) -> None:  # noqa: N802
             payload = self._read_json()
@@ -374,20 +389,40 @@ class CompanionServer:
         try:
             from zeroconf import ServiceInfo, Zeroconf
         except ImportError:
-            logger.info("zeroconf not installed; skip grok-spot.local advertisement")
+            logger.info("zeroconf not installed; skip grok-spot.local / noic-beacon.local advertisement")
             return
+        try:
+            from zeroconf import NonUniqueNameException
+        except ImportError:
+            NonUniqueNameException = ()  # type: ignore[misc, assignment]
         ip = _local_ip()
-        info = ServiceInfo(
-            "_http._tcp.local.",
-            f"{self.hub.hostname}._http._tcp.local.",
-            addresses=[socket.inet_aton(ip)],
-            port=self.port,
-            properties={"path": "/status", "ws": str(getattr(self, "ws_port", self.port + 1))},
-            server=f"{self.hub.hostname}.local.",
-        )
+        ws = str(getattr(self, "ws_port", self.port + 1))
+        names: list[str] = []
+        for name in (self.hub.hostname, "grok-spot", "noic-beacon"):
+            if name and name not in names:
+                names.append(name)
         zc = Zeroconf()
-        zc.register_service(info)
         self._zeroconf = zc
+        for name in names:
+            info = ServiceInfo(
+                "_http._tcp.local.",
+                f"{name}._http._tcp.local.",
+                addresses=[socket.inet_aton(ip)],
+                port=self.port,
+                properties={"path": "/status", "ws": ws},
+                server=f"{name}.local.",
+            )
+            try:
+                zc.register_service(info)
+            except Exception as exc:
+                if NonUniqueNameException and isinstance(exc, NonUniqueNameException):
+                    logger.info("mDNS name %s.local already registered; continuing", name)
+                    continue
+                if type(exc).__name__ == "NonUniqueNameException":
+                    logger.info("mDNS name %s.local already registered; continuing", name)
+                    continue
+                detail = str(exc).strip() or type(exc).__name__
+                logger.warning("mDNS register failed for %s.local: %s", name, detail)
 
 
 def _local_ip() -> str:

@@ -64,8 +64,10 @@ def main() -> int:
         errors.append("firewall plan missing RFC1918 LAN allow")
 
     index = static_bytes("index.html")
-    if not index or b"GROK SPOT" not in index[0]:
+    if not index or b"NOIC BEACON" not in index[0]:
         errors.append("webui index missing")
+    if b"<title>NOIC Beacon</title>" not in (index[0] if index else b""):
+        errors.append("webui title must be NOIC Beacon")
     if b"webpack" in (index[0] if index else b""):
         errors.append("webui must stay vanilla JS")
     if b"AMAZON BLOCKED" in (index[0] if index else b""):

@@ -165,7 +165,7 @@ class WyomingSatellite:
                     "name": self.name,
                     "attribution": {"name": "grok-spot", "url": "https://github.com/oriondevelopment-bit/grok-spot"},
                     "installed": True,
-                    "description": "Grok Spot Echo VN94DQ voice satellite",
+                    "description": "NOIC Beacon voice satellite (compatible with Echo Spot VN94DQ hardware)",
                     "version": "0.3.0",
                     "area": None,
                     "has_vad": False,

@@ -1,8 +1,8 @@
-# Multi-Spot intercom and Home Assistant satellite
+# Multi-Beacon intercom and Home Assistant satellite
 
 ## LAN Drop In
 
-Spots on the same Wi-Fi send UDP JSON beacons to `239.255.87.42:8744`
+NOIC Beacon units on the same Wi-Fi send UDP JSON beacons to `239.255.87.42:8744`
 (`{"type":"grok-spot-beacon", ...}`). That is discovery, not a proprietary mesh
 protocol. Drop In signaling uses the companion HTTP port.
 

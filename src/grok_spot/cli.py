@@ -1,4 +1,4 @@
-"""Command-line interface for grok-spot."""
+"""Command-line interface for NOIC Beacon (grok-spot package)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 from grok_spot import __version__
 from grok_spot.audio import list_devices
@@ -14,10 +15,15 @@ from grok_spot.daemon import GrokSpotDaemon
 from grok_spot.persona import list_personas
 
 
+def _prog_name() -> str:
+    argv0 = Path(sys.argv[0]).name if sys.argv else "grok-spot"
+    return "noic-beacon" if "noic-beacon" in argv0 else "grok-spot"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="grok-spot",
-        description="Direct Grok Voice 3.0 Realtime home assistant daemon for Echo Spot and desktop.",
+        prog=_prog_name(),
+        description="NOIC Beacon: Direct Grok Voice 3.0 Realtime home assistant daemon for Echo Spot hardware and desktop.",
     )
     parser.add_argument("--config", help="Path to config.yaml")
     parser.add_argument("--ptt", action="store_true", help="Push-to-talk / keyboard wake (Space or Enter)")
@@ -57,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print outbound firewall / LOCAL ONLY policy status (dry-run, non-destructive)",
     )
-    parser.add_argument("--version", action="version", version=f"grok-spot {__version__}")
+    parser.add_argument("--version", action="version", version=f"{_prog_name()} {__version__}")
     return parser
 
 

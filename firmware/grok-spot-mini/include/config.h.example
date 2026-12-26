@@ -6,7 +6,8 @@
 #define WIFI_SSID "your-ssid"
 #define WIFI_PASSWORD "your-wifi-password"
 
-// Hostname of the Echo Spot companion hub.
+// Hostname of the companion hub. grok-spot.local stays the live-device default;
+// noic-beacon.local is advertised alongside it.
 #define GROK_SPOT_HOST "grok-spot.local"
 #define GROK_SPOT_PORT 8742
 #define GROK_SPOT_STATUS_PATH "/status"

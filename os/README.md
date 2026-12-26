@@ -1,9 +1,9 @@
-# Grok Spot / NOIC branded OS overlay
+# NOIC Beacon / NOIC-Survival LLC branded OS overlay
 
 This is **not** a from-scratch Linux distribution. The verified live device runs
 [TECHO5 Spot](https://github.com/HuskerMinion/techo5-spot) (Alpine) with grok-spot
 in `/data/alpine-grok`. These files replace the TECHO5 boot splash and hostname
-with Grok Spot / NOIC Survival branding **after** TECHO5 is already on the unit.
+with NOIC Beacon / NOIC-Survival LLC branding **after** TECHO5 is already on the unit.
 
 Do not flash from a cloud agent. Copy this overlay onto a device only after you
 have a working TECHO5 image and a partition backup.
@@ -12,7 +12,7 @@ have a working TECHO5 image and a partition backup.
 
 | Path | Purpose |
 | --- | --- |
-| `overlay/etc/hostname` | `grok-spot` so mDNS can be `grok-spot.local` |
+| `overlay/etc/hostname` | `grok-spot` so mDNS stays `grok-spot.local` (also advertises `noic-beacon.local`) |
 | `overlay/etc/motd` | Login banner |
 | `overlay/etc/avahi/services/grok-spot.service` | Advertise companion HTTP |
 | `firewall/` | Local-Only outbound allowlist (dry-run default, isolated `inet grok_spot` table, LAN 8742/8743) |
@@ -33,7 +33,7 @@ rsync -a src/grok_spot/splash.py root@<spot>:/data/grok-spot/splash.py
 ```
 
 `hardware/echo-spot/rc.local` already holds the TECHO5 UI (`touch /run/techo5/hold`)
-and now draws the Grok Spot splash before launching `run_spot.py`. That is the
+and now draws the NOIC Beacon splash before launching `run_spot.py`. That is the
 live boot path; keep it if the chroot runner is what you use today.
 
 ## Building a redistributable image

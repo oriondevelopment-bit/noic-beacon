@@ -1,7 +1,7 @@
-# Grok Spot Mini (ESP32-C3 keychain)
+# NOIC Beacon Mini (ESP32-C3 keychain)
 
 Optional matching companion: a round-screen ESP32-C3 puck that mirrors Live Agent
-Companion Mode from `http://grok-spot.local:8742`.
+Companion Mode from `http://grok-spot.local:8742` (also `http://noic-beacon.local:8742`).
 
 This is a **scaffold**. It compiles against PlatformIO + Arduino-ESP32 once you
 copy `include/config.h.example` to `include/config.h` and fill in Wi-Fi. It does

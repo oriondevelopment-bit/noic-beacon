@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "grok-spot"
 version = "0.3.0"
-description = "Grok Spot / NOIC Survival: Direct Grok Voice 3.0 Realtime assistant for Echo Spot (rook) and desktop"
+description = "NOIC Beacon by NOIC-Survival LLC: open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot (VN94DQ) hardware; connects to xAI's Grok Voice API using your own API key"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-authors = [{ name = "grok-spot contributors" }]
+authors = [{ name = "NOIC-Survival LLC" }]
 keywords = ["grok", "voice", "echo-spot", "home-assistant", "realtime"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -54,6 +54,10 @@ grok-spot = "grok_spot.cli:main"
 grok-spot-setup = "grok_spot.installer.cli:main"
 grok-spot-watch = "grok_spot.watcher:main"
 grok-spot-firewall = "grok_spot.firewall:main"
+noic-beacon = "grok_spot.cli:main"
+noic-beacon-setup = "grok_spot.installer.cli:main"
+noic-beacon-watch = "grok_spot.watcher:main"
+noic-beacon-firewall = "grok_spot.firewall:main"
 
 [project.urls]
 Homepage = "https://github.com/oriondevelopment-bit/grok-spot"

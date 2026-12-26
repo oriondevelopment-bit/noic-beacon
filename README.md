@@ -1,14 +1,20 @@
-# grok-spot
+# NOIC Beacon
 
 ![Grok Bot animated face cycling through idle, listening, thinking, and speaking](assets/grok-bot-animated.gif)
 
 ![Grok Bot idle, listening, thinking, and speaking states on the 480×480 round screen](assets/grok-bot-states.png)
 
-**Grok Spot / NOIC Survival** — a standalone **Direct Grok Voice 3.0 Realtime** home assistant for a rooted Amazon Echo Spot 1st gen (`VN94DQ`, codename `rook`, 2.5" 480×480 round screen), plus branded OS overlay, guided installer, smart-home control, offline mesh failover, and Live Agent Companion Mode. The same daemon runs on macOS, Linux, and Windows so you can test the full voice loop on a computer before flashing hardware.
+**NOIC Beacon** / **NOIC Beacon Mini** by **NOIC-Survival LLC** — open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot (model VN94DQ) hardware. Connects to xAI's Grok Voice API using your own API key. The same daemon runs on macOS, Linux, and Windows so you can test the full voice loop on a computer before flashing hardware.
 
-grok-spot talks straight to `wss://api.grok.com/v1/realtime?model=grok-voice-latest`. It stays idle on-device until a wake word, push-to-talk key, or always-on trigger fires, then opens a paid realtime session and closes it after silence or a goodbye.
+> **DIY Assumption of Risk.** Unlocking, rooting, flashing, or otherwise modifying this hardware can permanently brick the device, void any remaining warranty, and may violate applicable law or terms of use. You assume all risk. Read the terms before you begin: **[https://noicsurvival.com/terms](https://noicsurvival.com/terms)**.
 
-This is a CLI / daemon / device UI project. It is not a hosted web app.
+**NOIC-Survival LLC Non-Affiliation & Hardware Disclaimer.** NOIC-Survival LLC is not affiliated with, endorsed by, or sponsored by Amazon.com, Inc., xAI, or their affiliates. Amazon, Echo, Echo Spot, Alexa, and Fire OS are trademarks of Amazon.com, Inc. Grok and xAI are trademarks of their respective owners. Mentions of those marks are strictly descriptive of hardware compatibility and of the cloud API this project can connect to with a key you supply.
+
+**Open-core split.** This public repository is the open-source NOIC Beacon companion (daemon, round UI, installer overlay, Home Assistant satellite hooks). It is separate from the proprietary **`noic-core`** sidecar binary distributed by NOIC-Survival LLC. `noic-core` is not included here and is not required to run NOIC Beacon.
+
+NOIC Beacon talks straight to `wss://api.grok.com/v1/realtime?model=grok-voice-latest` using your key. It stays idle on-device until a wake word, push-to-talk key, or always-on trigger fires, then opens a paid realtime session and closes it after silence or a goodbye.
+
+This is a CLI / daemon / device UI project. It is not a hosted web app. Python package imports (`grok_spot`), CLI entry points (`grok-spot`, `run_spot.py`, `python3 -m grok_spot.splash`), and on-device paths (`/data/grok-spot/`, `/data/alpine-grok`) are unchanged so existing units upgrade in place. `noic-beacon` CLI aliases and `noic-beacon.local` are additional.
 
 **Do not flash a physical Spot from a cloud agent.** Unlocking a 2017 rook unit can permanently brick it. Use the installer in dry-run first. See [`docs/SETUP.md`](docs/SETUP.md) and [`docs/STATUS.md`](docs/STATUS.md).
 
@@ -17,7 +23,7 @@ This is a CLI / daemon / device UI project. It is not a hosted web app.
 ```mermaid
 flowchart LR
     Mic[Mic / PTT / wake word] --> Wake[Wake detector]
-    Wake -->|idle until trigger| Daemon[grok-spot daemon]
+    Wake -->|idle until trigger|     Daemon[NOIC Beacon daemon]
     Daemon -->|open session| RT[Grok Voice Realtime WS]
     RT -->|PCM16 24 kHz| Spk[Speaker]
     RT -->|function calls| Tools[Local tools]
@@ -25,7 +31,7 @@ flowchart LR
     Tools --> Tasks[Timers / reminders / todos]
     Tools --> HA[Home Assistant / MQTT / Matter]
     Daemon --> UI[480x480 circular UI]
-    Daemon --> Comp[Companion HTTP/WS grok-spot.local]
+    Daemon --> Comp[Companion HTTP/WS grok-spot.local / noic-beacon.local]
     Daemon --> Mesh[NOIC mesh / offline TTS]
     HW[Echo Spot mute / buttons] --> Daemon
 ```
@@ -120,7 +126,7 @@ sudo apt-get install -y portaudio19-dev libsdl2-dev
 
 The guided installer (`grok-spot-setup`) walks a non-expert through backup, amonet-rook, TECHO5, and runtime install. It **defaults to dry-run** and will not flash unless you pass `--execute-flash` **and** confirm `I-UNDERSTAND-BRICK-RISK`. It never vendors amonet-rook and never commits API keys, Wi-Fi passwords, or partition dumps.
 
-The live verified path (already on Craig’s unit) is TECHO5 + Alpine chroot + `hardware/echo-spot/run_spot.py`. This package **does not replace** that ALSA / framebuffer / button behavior. Branding is an overlay: Grok Spot / NOIC splash instead of the TECHO5 boot visual, hostname `grok-spot`.
+The live verified path (already on Craig’s unit) is TECHO5 + Alpine chroot + `hardware/echo-spot/run_spot.py`. This package **does not replace** that ALSA / framebuffer / button behavior. Branding is an overlay: NOIC Beacon splash instead of the TECHO5 boot visual, hostname `grok-spot` (also advertises `noic-beacon.local`).
 
 Supported unlock targets (amonet-rook):
 
@@ -214,7 +220,7 @@ Local tools, also stored in SQLite:
 
 ## Touchscreen Settings
 
-On the Spot, tap the face to open Settings (volume, mute, persona, Grok voice, language, Wi-Fi IP). Those **page-main hitboxes match the live device** and persist to `config.yaml`. Tap the **GROK SPOT** title for IoT / mesh / female–male–neutral voice jump / Companion / the Usage & Reset ring. Desktop preview: `grok-spot --demo-settings`.
+On the Spot, tap the face to open Settings (volume, mute, persona, Grok voice, language, Wi-Fi IP). Those **page-main hitboxes match the live device** and persist to `config.yaml`. Tap the **NOIC BEACON** title for IoT / mesh / female–male–neutral voice jump / Companion / the Usage & Reset ring. Desktop preview: `grok-spot --demo-settings`.
 
 ## Smart home / IoT
 
@@ -226,7 +232,7 @@ If the internet drops (or you tap **MESH ON**), grok-spot fails over to a NOIC M
 
 ## Live Agent Companion Mode + phone Settings
 
-Open **`http://grok-spot.local:8742/`** on a phone on the same Wi-Fi for Settings, `MEMORY.md`, privacy badge, usage ring, and a sanitized config export (no API keys). JSON remains at `/status`; WebSocket on 8743. Stream agent/build steps from a Mac with `grok-spot-watch`. Finished tasks wink the Grok Bot face and play a chime. Usage ring is a **local** session-minute estimate + monthly reset, not billed xAI data. Optional ESP32-C3 “Grok Spot Mini” keychain firmware is scaffolded in `firmware/grok-spot-mini/`. See [`docs/COMPANION.md`](docs/COMPANION.md).
+Open **`http://grok-spot.local:8742/`** (also **`http://noic-beacon.local:8742/`**) on a phone on the same Wi-Fi for Settings, `MEMORY.md`, privacy badge, usage ring, and a sanitized config export (no API keys). JSON remains at `/status`; WebSocket on 8743. Stream agent/build steps from a Mac with `grok-spot-watch` (alias: `noic-beacon-watch`). Finished tasks wink the Grok Bot face and play a chime. Usage ring is a **local** session-minute estimate + monthly reset, not billed xAI data. Optional ESP32-C3 **NOIC Beacon Mini** keychain firmware is scaffolded in `firmware/grok-spot-mini/`. See [`docs/COMPANION.md`](docs/COMPANION.md).
 
 ## Privacy badge + Amazon firewall
 
@@ -311,13 +317,15 @@ Secrets stay in the environment (never in git, never in installer YAML):
 - `MQTT_USERNAME` / `MQTT_PASSWORD` (optional)
 - `GROK_SPOT_CONFIG` / `GROK_SPOT_DB` (optional path overrides)
 
-## Non-Affiliation, Hardware Risk, and Open-Core Split
+## Non-Affiliation, Hardware Risk, Open-Core Split, and Terms
 
-**NOIC-Survival LLC Non-Affiliation & Hardware Disclaimer.** NOIC-Survival LLC is not affiliated with, endorsed by, or sponsored by Amazon.com, Inc. or its affiliates. Amazon, Echo, Echo Spot, Alexa, and Fire OS are trademarks of Amazon.com, Inc. This project is an independent companion for already-unlocked Echo Spot 1st gen (`VN94DQ` / `rook`) hardware. Mentions of Amazon, Echo, or Alexa are strictly descriptive of hardware compatibility and of the cloud endpoints stock firmware used — they are not a claim of partnership or endorsement.
+**NOIC-Survival LLC Non-Affiliation & Hardware Disclaimer.** NOIC-Survival LLC is not affiliated with, endorsed by, or sponsored by Amazon.com, Inc. or its affiliates. Amazon, Echo, Echo Spot, Alexa, and Fire OS are trademarks of Amazon.com, Inc. This project is an independent companion: open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot (model VN94DQ) hardware. Mentions of Amazon, Echo, or Alexa are strictly descriptive of hardware compatibility and of the cloud endpoints stock firmware used — they are not a claim of partnership or endorsement.
 
-Modifying, unlocking, rooting, or flashing this hardware is **at your own risk**. It can permanently brick the device, void any remaining warranty, and may violate applicable law or terms of use. grok-spot does not unlock or flash units; it runs only after you already have a Linux userspace.
+Connects to xAI's Grok Voice API using your own API key. Grok and xAI are trademarks of their respective owners.
 
-**Open-core split.** This public repository is the open-source Grok Spot companion (daemon, round UI, installer overlay, Home Assistant satellite hooks). It is separate from the proprietary **`noic-core`** sidecar binary distributed by NOIC-Survival LLC. `noic-core` is not included here and is not required to run grok-spot.
+**DIY Assumption of Risk.** Modifying, unlocking, rooting, or flashing this hardware is **at your own risk**. It can permanently brick the device, void any remaining warranty, and may violate applicable law or terms of use. This software does not unlock or flash units; it runs only after you already have a Linux userspace. By using this project you accept the terms at **[https://noicsurvival.com/terms](https://noicsurvival.com/terms)**.
+
+**Open-core split.** This public repository is the open-source NOIC Beacon companion (daemon, round UI, installer overlay, Home Assistant satellite hooks). It is separate from the proprietary **`noic-core`** sidecar binary distributed by NOIC-Survival LLC. `noic-core` is not included here and is not required to run NOIC Beacon. The Python package name remains `grok-spot` for existing installs.
 
 ## License
 

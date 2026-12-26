@@ -1,4 +1,4 @@
-"""Grok Spot / NOIC Survival boot splash for the 480x480 round panel.
+"""NOIC Beacon / NOIC-Survival LLC boot splash for the 480x480 round panel.
 
 Stdlib renderer writes raw BGRA for /dev/fb0 so the TECHO5 host can brand the
 screen before pygame in the grok-spot chroot starts. Optional PNG via pygame.
@@ -55,8 +55,8 @@ def _in_circle(x: int, y: int, cx: float, cy: float, radius: float) -> bool:
 def render_splash_pixels(
     *,
     size: int = SIZE,
-    title: str = "GROK SPOT",
-    subtitle: str = "NOIC SURVIVAL",
+    title: str = "NOIC BEACON",
+    subtitle: str = "NOIC-SURVIVAL LLC",
 ) -> list[list[tuple[int, int, int]]]:
     cx = cy = size / 2.0
     outer = size / 2.0 - 2
@@ -121,7 +121,7 @@ def pixels_to_bgra(pixels: list[list[tuple[int, int, int]]]) -> bytes:
     return bytes(out)
 
 
-def render_splash_bgra(*, size: int = SIZE, title: str = "GROK SPOT", subtitle: str = "NOIC SURVIVAL") -> bytes:
+def render_splash_bgra(*, size: int = SIZE, title: str = "NOIC BEACON", subtitle: str = "NOIC-SURVIVAL LLC") -> bytes:
     return pixels_to_bgra(render_splash_pixels(size=size, title=title, subtitle=subtitle))
 
 
@@ -149,7 +149,7 @@ def save_png(path: str | Path, *, size: int = SIZE) -> Path:
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Grok Spot / NOIC boot splash")
+    parser = argparse.ArgumentParser(description="NOIC Beacon / NOIC-Survival LLC boot splash")
     parser.add_argument("--fb", help="Write raw BGRA to this framebuffer (e.g. /dev/fb0)")
     parser.add_argument("--png", help="Write a PNG preview")
     parser.add_argument("--bgra", help="Write raw BGRA to a file")

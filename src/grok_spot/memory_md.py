@@ -38,12 +38,12 @@ def render_markdown(store: MemoryStore) -> str:
     notes = store.list_conversation_notes(limit=200)
     people_by_id = {person.id: person.name for person in people}
     lines = [
-        "# Grok Spot Memory",
+        "# NOIC Beacon Memory",
         "",
         BEGIN_MARK,
         f"_Last synced: {utcnow()}_",
         "",
-        "Edit this file and save. grok-spot will fold changes back into `grok-spot.db`.",
+        "Edit this file and save. NOIC Beacon will fold changes back into `grok-spot.db`.",
         "Do not put API keys here.",
         "",
         "## People",

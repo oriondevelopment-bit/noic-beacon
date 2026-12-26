@@ -9,7 +9,7 @@ software is installed beside grok-spot, wire it here:
 - Python plugin: ``mesh.plugin`` import path exposing ``MeshProvider``
 
 See docs/OFFLINE_MESH.md for the contract. Until a provider is configured,
-failover still works: grok-spot switches to local offline TTS and tells the
+failover still works: NOIC Beacon switches to local offline TTS and tells the
 user the mesh is not installed.
 """
 
@@ -62,7 +62,7 @@ class MissingMeshProvider:
 
     def __init__(self, reason: str | None = None):
         self.reason = reason or (
-            "NOIC mesh software is not installed. grok-spot will use local offline "
+            "NOIC mesh software is not installed. NOIC Beacon will use local offline "
             "TTS until a mesh.url, mesh.node_command, or mesh.plugin is configured."
         )
 

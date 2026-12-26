@@ -1,4 +1,4 @@
-"""Desktop companion watcher: stream agent/build steps to a Grok Spot."""
+"""Desktop companion watcher: stream agent/build steps to a NOIC Beacon."""
 
 from __future__ import annotations
 
@@ -40,9 +40,13 @@ def default_base(host: str, port: int) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="grok-spot-watch",
-        description="Stream live agent or build steps to a Grok Spot companion display.",
+        description="Stream live agent or build steps to a NOIC Beacon companion display.",
     )
-    parser.add_argument("--host", default="grok-spot.local", help="Spot hostname or URL")
+    parser.add_argument(
+        "--host",
+        default="grok-spot.local",
+        help="Beacon hostname or URL (grok-spot.local or noic-beacon.local)",
+    )
     parser.add_argument("--port", type=int, default=8742)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="Print /status JSON")

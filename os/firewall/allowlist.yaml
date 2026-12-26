@@ -1,4 +1,4 @@
-# Outbound allowlist for a Grok Spot that has left Amazon's Alexa cloud.
+# Outbound allowlist for a NOIC Beacon that has left Amazon's Alexa cloud.
 # Used by os/firewall/grok-spot-firewall.sh and grok_spot.firewall.
 # Dry-run is the default; nothing is applied unless you pass --apply.
 
@@ -30,6 +30,7 @@ local:
   hosts:
     - homeassistant.local
     - grok-spot.local
+    - noic-beacon.local
     - localhost
 
 dns:

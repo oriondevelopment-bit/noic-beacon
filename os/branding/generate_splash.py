@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Grok Spot / NOIC boot splash PNG + raw BGRA into assets/splash/."""
+"""Generate NOIC Beacon / NOIC-Survival LLC boot splash PNG + raw BGRA into assets/splash/."""
 
 from __future__ import annotations
 

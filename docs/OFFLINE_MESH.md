@@ -1,7 +1,7 @@
 # Offline / grid-down failover and NOIC mesh
 
 When `api.grok.com` is unreachable (or you tap **MESH ON** on the Spot),
-grok-spot leaves the paid realtime socket and:
+NOIC Beacon leaves the paid realtime socket and:
 
 1. Tries a **NOIC Mesh Node** if one is configured.
 2. Optionally starts a **Repeater** command.

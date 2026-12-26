@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install grok-spot on a rooted Echo Spot 1st gen (VN94DQ / rook)
+# Install NOIC Beacon (grok-spot package) on a rooted Echo Spot 1st gen (VN94DQ / rook)
 # or any Alpine / systemd Linux host used as a dry-run target.
 #
 # This script does NOT unlock, root, or flash the device.
@@ -14,7 +14,7 @@ LOG_DIR="${LOG_DIR:-/var/log/grok-spot}"
 REPO_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 PYTHON="${PYTHON:-python3}"
 
-echo "grok-spot installer"
+echo "NOIC Beacon installer (grok-spot package)"
 echo "  repo:    $REPO_DIR"
 echo "  prefix:  $PREFIX"
 echo

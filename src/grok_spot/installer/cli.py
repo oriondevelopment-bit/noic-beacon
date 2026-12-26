@@ -21,19 +21,23 @@ from grok_spot.spot_settings import LANGUAGES, PERSONAS, VOICES
 
 
 INTRO = """
-Grok Spot / NOIC Survival installer
-===================================
+NOIC Beacon installer (NOIC-Survival LLC)
+=========================================
 
-This sets up a first-generation Amazon Echo Spot (2017, model VN94DQ,
-codename rook) as a Grok voice assistant.
+Open-source firmware tools compatible with refurbished 1st-gen Amazon Echo
+Spot (model VN94DQ) hardware. Connects to xAI's Grok Voice API using your
+own API key. NOIC-Survival LLC is not affiliated with Amazon or xAI.
+
+DIY assumption of risk: unlocking or flashing this hardware can permanently
+brick it. You assume all risk. Terms: https://noicsurvival.com/terms
 
 What happens:
   1. Check this computer (Mac, Linux, or Windows)
   2. Ask for Wi-Fi, xAI API key, voice, persona, and language
   3. Back up stock partitions onto THIS computer (never into git)
   4. Walk through amonet-rook unlock (you download that package)
-  5. Flash TECHO5 + Grok Spot branding (only if you opt in)
-  6. Install the grok-spot runtime
+  5. Flash TECHO5 + NOIC Beacon branding (only if you opt in)
+  6. Install the grok-spot runtime (NOIC Beacon)
 
 WARNING: Unlocking this device can permanently brick it.
 This installer defaults to DRY-RUN and will not flash anything unless you
@@ -48,7 +52,7 @@ Read first:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="grok-spot-setup",
-        description="Guided Grok Spot installer (backup, unlock, flash, runtime).",
+        description="Guided NOIC Beacon installer (backup, unlock, flash, runtime).",
     )
     parser.add_argument("--dry-run", action="store_true", default=True, help="Do not talk to USB (default)")
     parser.add_argument("--no-dry-run", action="store_true", help="Allow USB detect/backup if tools exist")
@@ -185,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print("Next: copy hardware/echo-spot/ onto the device after Linux is running,")
     print("      then sh deploy/install-spot.sh  (or keep the live chroot runner).")
-    print("Companion will advertise http://grok-spot.local:8742/status")
+    print("Companion will advertise http://grok-spot.local:8742/status (also noic-beacon.local)")
     return 0
 
 

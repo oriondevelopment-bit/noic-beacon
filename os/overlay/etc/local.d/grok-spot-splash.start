@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenRC local.d hook: brand /dev/fb0 with Grok Spot / NOIC before the daemon.
+# OpenRC local.d hook: brand /dev/fb0 with NOIC Beacon / NOIC-Survival LLC before the daemon.
 # TECHO5 host Alpine does not ship python3; it lives in /data/alpine-grok.
 echo "0,0" > /sys/class/graphics/fb0/pan 2>/dev/null || true
 CHROOT=/data/alpine-grok
