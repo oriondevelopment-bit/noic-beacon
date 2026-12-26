@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOIC Beacon Installer</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to wizard</a>
+  <header class="top">
+    <div>
+      <p class="mark">NOIC BEACON</p>
+      <h1>Install on a 1st-gen Echo Spot</h1>
+      <p class="sub">Zero terminal. Model <strong>VN94DQ</strong> only — not the 2024 Echo Spot.</p>
+    </div>
+    <div class="top-badges">
+      <span id="modeBadge" class="badge sim">SIMULATION</span>
+      <span class="badge local">127.0.0.1:8760</span>
+    </div>
+  </header>
+
+  <nav class="steps" aria-label="Installer steps">
+    <button type="button" class="step-tab on" data-step="0"><span>0</span> Hardware &amp; waiver</button>
+    <button type="button" class="step-tab" data-step="1"><span>1</span> Plug in</button>
+    <button type="button" class="step-tab" data-step="2" id="tabFlash" disabled><span>2</span> Backup &amp; flash</button>
+    <button type="button" class="step-tab" data-step="3"><span>3</span> Pair app</button>
+  </nav>
+
+  <div class="layout">
+    <main id="main">
+      <section id="panel0" class="panel on">
+        <h2>What you need</h2>
+        <ul class="checklist" id="gearList">
+          <li>
+            <label><input type="checkbox" data-gear="spot"> 1st-gen Amazon Echo Spot — bottom label says <kbd>VN94DQ</kbd></label>
+            <p class="warn-line">The 2024 Echo Spot is a different device. This installer will not flash it.</p>
+          </li>
+          <li>
+            <label><input type="checkbox" data-gear="cable"> Micro-USB <em>data</em> cable (not charge-only)</label>
+          </li>
+          <li>
+            <label><input type="checkbox" data-gear="pc"> A Mac, Windows, or Linux computer</label>
+          </li>
+        </ul>
+        <div class="waiver card">
+          <p class="waiver-kicker">Required before any flash or unlock</p>
+          <label class="waiver-label">
+            <input type="checkbox" id="waiverBox">
+            <span>I have read and accept the NOIC-Survival LLC DIY, Open-Source, and Hardware Projects Assumption of Risk &amp; Liability Waiver (<a href="https://noicsurvival.com/terms" target="_blank" rel="noopener">https://noicsurvival.com/terms</a>)</span>
+          </label>
+          <p class="muted">Unlocking a 2017 Spot can permanently brick it. You assume all risk. Flash buttons stay off until this box is checked.</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="toDetect" disabled>Continue to plug-in</button>
+        </div>
+      </section>
+
+      <section id="panel1" class="panel">
+        <div id="bootCard" class="boot-card">
+          <p class="boot-kicker" id="bootKicker">Waiting for USB</p>
+          <p class="boot-title" id="bootTitle">Hold Mute + Volume Down for 5 seconds until the screen goes black</p>
+          <p class="boot-hint" id="bootHint">Plug in the Micro-USB data cable, then hold both buttons. This card turns green the instant boot mode is detected.</p>
+          <p class="vid" id="bootVid">USB: none</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="claimPlug">I plugged it in</button>
+          <button type="button" id="simulateBoot" class="ghost">Pretend I held the buttons (simulation)</button>
+          <button type="button" class="primary" id="toFlash" disabled>Start backup &amp; flash</button>
+        </div>
+      </section>
+
+      <section id="panel2" class="panel">
+        <ol class="pipeline" id="pipeline"></ol>
+        <form id="secretsForm" class="card secrets" autocomplete="off">
+          <h3>Wi-Fi + xAI key (saved only on this computer → the Spot)</h3>
+          <p class="muted">Plain masked boxes. Values are never logged and never sent to the AI coach.</p>
+          <label>2.4 GHz Wi-Fi name (SSID)
+            <input type="text" id="wifiSsid" name="wifi_ssid" autocomplete="off" spellcheck="false">
+          </label>
+          <label>Wi-Fi password
+            <input type="password" id="wifiPsk" name="wifi_psk" autocomplete="new-password">
+          </label>
+          <label>xAI API key for the Spot
+            <input type="password" id="apiKey" name="api_key" autocomplete="new-password" placeholder="xai-…">
+          </label>
+          <div class="actions">
+            <button type="submit" class="primary">Save locally</button>
+            <button type="button" id="runPipeline" class="primary" disabled>Run safe flash pipeline</button>
+          </div>
+        </form>
+        <p class="muted" id="flashNote">Existing <code>.env</code>, <code>config.yaml</code>, and <code>grok-spot.db</code> are kept on a re-flash.</p>
+      </section>
+
+      <section id="panel3" class="panel">
+        <div class="card pair">
+          <p class="muted">Optional $19.99/yr upgrade</p>
+          <h2>NOIC Survival app pairing</h2>
+          <p>Enter this 6-character device code in the NOIC Survival phone app to unlock the proprietary <code>noic-core</code> PQE &amp; LoRa/BLE mesh sidecar. Voice still works without it.</p>
+          <p class="code" id="deviceCode">••••••</p>
+          <p class="muted" id="pairStatus">Status: unpaired (stub)</p>
+          <div class="actions">
+            <button type="button" id="refreshCode">New code</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="rescue card">
+        <h2>Something stuck? Rescue &amp; Restore</h2>
+        <p class="muted">Safe diagnostics only. Restore requires the DIY waiver.</p>
+        <div class="rescue-grid" id="rescueGrid">
+          <button type="button" data-rescue="cable">Cable check</button>
+          <button type="button" data-rescue="usb">USB VID/PID</button>
+          <button type="button" data-rescue="driver">Windows driver</button>
+          <button type="button" data-rescue="serial">Serial lock</button>
+          <button type="button" data-rescue="restore" id="restoreBtn" disabled>Restore backup</button>
+        </div>
+        <pre id="rescueOut" class="rescue-out" hidden></pre>
+      </section>
+    </main>
+
+    <aside class="coach" aria-label="AI setup coach">
+      <h2>Setup coach</h2>
+      <p class="muted">Works offline with zero API key. Live Grok is optional and never sees your Wi-Fi password or Spot key.</p>
+      <div id="coachLog" class="coach-log"></div>
+      <div class="actions">
+        <button type="button" class="primary" id="autoFix" disabled>Auto-Fix / Retry</button>
+      </div>
+      <form id="coachForm">
+        <label>Ask in plain English
+          <input type="text" id="coachMsg" maxlength="400" placeholder="e.g. the screen never goes black">
+        </label>
+        <button type="submit">Ask coach</button>
+      </form>
+      <label class="muted coach-key">Optional live Grok key (coach only)
+        <input type="password" id="coachKey" autocomplete="off" placeholder="not the Spot key">
+      </label>
+    </aside>
+  </div>
+
+  <footer>
+    NOIC-Survival LLC is not affiliated with Amazon or xAI.
+    DIY risk: <a href="https://noicsurvival.com/terms" target="_blank" rel="noopener">noicsurvival.com/terms</a>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

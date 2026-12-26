@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# NOIC Beacon local web installer — Mac / Linux.
+# Double-click helpers: Install-NOIC-Beacon.command (macOS), install-noic-beacon.sh (Linux).
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+cd "$ROOT"
+PYTHON="${PYTHON:-python3}"
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+    PYTHON=python
+fi
+exec "$PYTHON" -m grok_spot.installer.gui "$@"

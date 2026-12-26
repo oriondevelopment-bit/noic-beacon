@@ -86,12 +86,16 @@ def test_boot_splash_runs_via_chroot_python3() -> None:
     assert "noic-core" in readme.lower()
     assert "Amazon.com, Inc" in readme
     assert "https://noicsurvival.com/terms" in readme
+    assert "github.com/oriondevelopment-bit/noic-beacon" in readme
+    assert "Install-NOIC-Beacon.command" in readme
     assert "DIY Assumption of Risk" in readme
     assert "/data/grok-spot/" in readme
     assert "grok_spot" in readme
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "grok-spot"' in pyproject
     assert 'noic-beacon = "grok_spot.cli:main"' in pyproject
+    assert 'noic-beacon-installer = "grok_spot.installer.gui:main"' in pyproject
+    assert "github.com/oriondevelopment-bit/noic-beacon" in pyproject
     run_spot = (root / "hardware" / "echo-spot" / "run_spot.py").read_text(encoding="utf-8")
     assert "from grok_spot" in run_spot
     assert 'Path("/data/grok-spot/config.yaml")' in run_spot

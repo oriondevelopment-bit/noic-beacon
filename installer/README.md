@@ -7,23 +7,37 @@ Non-expert path: you never have to memorize fastboot flags. The installer
 
 **Mac / Linux**
 
+**Zero-terminal GUI (recommended)**
+
+Double-click in the repo root:
+
+- macOS: `Install-NOIC-Beacon.command`
+- Windows: `Install-NOIC-Beacon.bat`
+- Linux: `install-noic-beacon.sh`
+
+That opens **http://127.0.0.1:8760/** (Python stdlib + vanilla HTML/CSS/JS). Flash/unlock stay disabled until you tick the DIY waiver. The AI coach never sees Wi-Fi passwords or API keys and can only suggest whitelisted safe actions.
+
 ```bash
-git clone https://github.com/oriondevelopment-bit/grok-spot
-cd grok-spot
+git clone https://github.com/oriondevelopment-bit/noic-beacon
+cd noic-beacon
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[ui,dev]"
+./noic-beacon-installer          # GUI
+# or CLI:
 sh installer/setup.sh
 ```
 
 **Windows** (PowerShell)
 
 ```powershell
-git clone https://github.com/oriondevelopment-bit/grok-spot
-cd grok-spot
+git clone https://github.com/oriondevelopment-bit/noic-beacon
+cd noic-beacon
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[ui,dev]"
+.\Install-NOIC-Beacon.bat
+# or CLI:
 powershell -File installer\setup.ps1
 ```
 

@@ -152,7 +152,7 @@ class WyomingSatellite:
             wakes.append(
                 {
                     "name": phrase_to_model(phrase),
-                    "attribution": {"name": "grok-spot", "url": "https://github.com/oriondevelopment-bit/grok-spot"},
+                    "attribution": {"name": "grok-spot", "url": "https://github.com/oriondevelopment-bit/noic-beacon"},
                     "installed": True,
                     "description": phrase,
                     "version": "0.3.0",
@@ -163,7 +163,7 @@ class WyomingSatellite:
             data={
                 "satellite": {
                     "name": self.name,
-                    "attribution": {"name": "grok-spot", "url": "https://github.com/oriondevelopment-bit/grok-spot"},
+                    "attribution": {"name": "grok-spot", "url": "https://github.com/oriondevelopment-bit/noic-beacon"},
                     "installed": True,
                     "description": "NOIC Beacon voice satellite (compatible with Echo Spot VN94DQ hardware)",
                     "version": "0.3.0",

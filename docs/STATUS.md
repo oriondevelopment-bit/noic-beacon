@@ -8,7 +8,7 @@ Craig’s go-ahead before any flash.
 | Item | Status |
 | --- | --- |
 | 1. Branded OS overlay + stdlib 480×480 splash (NOIC Beacon / NOIC-Survival LLC) | **Implemented.** Overlay under `os/`, splash module, `rc.local` hook. Does not produce a flashable `.img` in CI. |
-| 2. Guided installer Mac/Linux/Windows | **Implemented.** `grok-spot-setup` / `installer/setup.sh` / `setup.ps1`. Dry-run by default. Backs up to a local work dir. Prints amonet-rook + TECHO5 steps. Refuses preloader/LK/TZ. Does not vendor the exploit. Never commits secrets. |
+| 2. Guided installer Mac/Linux/Windows | **Implemented.** Zero-terminal GUI at `http://127.0.0.1:8760/` (`noic-beacon-installer`, `Install-NOIC-Beacon.command` / `.bat` / `install-noic-beacon.sh`). DIY waiver gate. Live USB probe. Hardcoded flash stages (LLM cannot invent commands). Offline + optional Grok coach on sanitized diagnostics. CLI `grok-spot-setup` remains. Dry-run by default. Refuses preloader/LK/TZ. Never commits secrets. |
 | 3. In-device Settings | **Implemented.** Live page-main hitboxes unchanged (volume, mute, persona, voice, language, BACK). Title tap opens IoT / mesh / F-M-N / usage / companion. Persist still writes `config.yaml`. Personas `helpful` / `concise` / `pirate` added so hardware cycling matches packaged YAML. |
 | 4. Smart home | **Implemented.** HA (existing) + unified lights/plugs/thermostats/locks/sensors + MQTT extra + Matter-via-HA + SSDP LAN discovery. |
 | 5. Offline failover | **Implemented.** Connectivity probe, auto-failover, manual MESH toggle, local TTS backends, **NOIC integration point** (HTTP / CLI / Python plugin). No invented mesh protocol. |

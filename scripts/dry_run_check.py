@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from grok_spot.firewall import FirewallEngine, FirewallPolicy  # noqa: E402
+from grok_spot.installer.engine import WAIVER_LABEL, InstallerEngine  # noqa: E402
 from grok_spot.installer.plan import InstallAnswers, dry_run  # noqa: E402
+from grok_spot.installer_coach import sanitize_snapshot  # noqa: E402
 from grok_spot.pqe import UnconfiguredProvider, build_provider  # noqa: E402
 from grok_spot.splash import render_splash_bgra  # noqa: E402
 from grok_spot.spot_settings import MAIN_HITS, hit_test  # noqa: E402
@@ -92,6 +94,48 @@ def main() -> int:
             errors.append("firewall script missing dry-run/--apply")
         if "flush table inet filter" in text:
             errors.append("firewall script must not flush the global filter table")
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if "github.com/oriondevelopment-bit/noic-beacon" not in readme:
+        errors.append("README clone URL must point at noic-beacon")
+    if "github.com/oriondevelopment-bit/grok-spot" in readme:
+        errors.append("README still has grok-spot GitHub URL")
+    if "Install-NOIC-Beacon.command" not in readme:
+        errors.append("README missing macOS GUI launcher")
+
+    for rel in (
+        "installer/gui/index.html",
+        "installer/gui/styles.css",
+        "installer/gui/app.js",
+        "noic-beacon-installer",
+        "Install-NOIC-Beacon.command",
+        "Install-NOIC-Beacon.bat",
+        "install-noic-beacon.sh",
+        "docs/INSTALL_KIT.md",
+        "docs/VIDEO_SHOT_LIST.md",
+    ):
+        if not (ROOT / rel).is_file():
+            errors.append(f"missing {rel}")
+    gui = (ROOT / "installer/gui/index.html").read_text(encoding="utf-8") if (ROOT / "installer/gui/index.html").is_file() else ""
+    if "webpack" in gui:
+        errors.append("installer GUI must stay vanilla JS")
+    if "VN94DQ" not in gui or "https://noicsurvival.com/terms" not in gui:
+        errors.append("installer GUI missing VN94DQ / terms")
+    if "Mute + Volume Down" not in gui:
+        errors.append("installer GUI missing boot-mode hold instructions")
+
+    with tempfile.TemporaryDirectory(prefix="noic-gui-dry-") as tmp:
+        engine = InstallerEngine(dry_run=True, work_dir=Path(tmp), repo_root=ROOT)
+        engine.set_secrets(wifi_psk="hunter2-wifi-password", api_key="xai-super-secret-key-value")
+        clean = sanitize_snapshot(engine.coach_snapshot())
+        blob = json.dumps(clean)
+        if "hunter2" in blob or "xai-super-secret" in blob:
+            errors.append("coach snapshot leaked secrets")
+        if engine.snapshot()["buttons_enabled"]["flash"]:
+            errors.append("flash must stay disabled until waiver")
+        engine.accept_waiver(True, label=WAIVER_LABEL)
+        if not engine.snapshot()["buttons_enabled"]["flash"]:
+            errors.append("flash should enable after waiver")
 
     if errors:
         print("DRY-RUN FAILURES:", file=sys.stderr)
