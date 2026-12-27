@@ -31,3 +31,5 @@ Inbound from RFC1918 to TCP **8742** (phone UI / Companion HTTP) and **8743**
 | **OFFLINE MESH** | Local-Only Mode | Mesh / offline failover is active (takes priority) |
 
 Phone UI: `http://grok-spot.local:8742/` (also `noic-beacon.local`) → Local only toggle (writes `firewall.enabled` in `config.yaml`).
+
+Speaker voiceprints are computed on-device (`sherpa-onnx` embeddings) and stored as float vectors in `people/<slug>/voiceprint.json`. Raw enrollment audio is discarded after the embedding is extracted. Folders never leave the device.

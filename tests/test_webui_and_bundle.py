@@ -3,8 +3,11 @@ from pathlib import Path
 from grok_spot.bundle import contains_secrets, export_bundle, import_bundle
 from grok_spot.companion import CompanionHub, CompanionServer
 from grok_spot.spot_settings import SECRET_KEYS
+from grok_spot.memory import MemoryStore
+from grok_spot.people import PeopleStore
+from grok_spot.speaker_id import MockEmbeddingBackend, SpeakerIdEngine
 from grok_spot.webui import WebUIContext, is_ui_path, static_bytes
-from grok_spot.watcher import get_json, post_json
+from grok_spot.watcher import delete_json, get_json, post_json
 
 
 def test_static_webui_is_vanilla() -> None:
@@ -15,6 +18,8 @@ def test_static_webui_is_vanilla() -> None:
     html = index[0].decode("utf-8")
     assert "NOIC BEACON" in html
     assert "id=\"brightness\"" in html
+    assert "People" in html
+    assert "id=\"people-list\"" in html
     assert "webpack" not in html
     assert is_ui_path("/")
     assert is_ui_path("/ui/app.js")
@@ -94,3 +99,76 @@ def test_webui_settings_and_memory_http(tmp_path: Path) -> None:
         assert "nope" not in str(bundle)
     finally:
         server.stop()
+
+
+def test_people_rest_api_and_status_fields(tmp_path: Path) -> None:
+    hub = CompanionHub()
+    memory = MemoryStore(tmp_path / "grok-spot.db")
+    people = PeopleStore(tmp_path / "people", memory=memory)
+    engine = SpeakerIdEngine(people, MockEmbeddingBackend(), enabled=True, threshold=0.5)
+
+    def dispatch(method, path, body):
+        route = path.rstrip("/")
+        parts = [p for p in route.split("/") if p]
+        rest = parts[2:]
+        if method == "GET" and not rest:
+            return 200, {
+                "ok": True,
+                "people": people.list_summaries(active_slug=engine.active_slug),
+                "active_speaker": engine.status()["active_speaker"],
+                "people_count": len(people.list_profiles()),
+            }
+        if method == "POST" and not rest:
+            profile = people.create_person(str(body["name"]))
+            return 200, {"ok": True, "person": profile.as_dict()}
+        slug = rest[0]
+        action = rest[1] if len(rest) > 1 else None
+        if method == "GET" and action is None:
+            return 200, people.read_folder(slug)
+        if method == "POST" and action == "activate":
+            return 200, engine.set_active(slug)
+        if method == "POST" and action == "category":
+            return 200, people.apply_category_action(
+                slug,
+                category=body.get("category"),
+                action=str(body.get("action") or "add"),
+                item=body.get("item"),
+                friend_mode=body.get("friend_mode"),
+            )
+        if method == "DELETE" and action == "voiceprint":
+            return 200, engine.forget_voiceprint(slug)
+        if method == "DELETE" and action is None:
+            return 200, people.delete_person(slug)
+        return 404, {"ok": False, "error": "not found"}
+
+    ctx = WebUIContext(
+        extra=lambda: {
+            "active_speaker": engine.status()["active_speaker"],
+            "people_count": len(people.list_profiles()),
+        },
+        people_dispatch=dispatch,
+    )
+    server = CompanionServer(hub, host="127.0.0.1", port=0, mdns=False, webui=ctx)
+    server.start()
+    try:
+        url = f"http://127.0.0.1:{server.port}"
+        created = post_json(f"{url}/api/people", {"name": "Alice"})
+        assert created["ok"] is True
+        listed = get_json(f"{url}/api/people")
+        assert listed["people_count"] == 1
+        assert listed["people"][0]["display_name"] == "Alice"
+        post_json(f"{url}/api/people/alice/category", {"category": "likes", "action": "add", "item": "espresso"})
+        folder = get_json(f"{url}/api/people/alice")
+        assert "espresso" in folder["categories"]["likes"]
+        post_json(f"{url}/api/people/alice/activate", {})
+        status = get_json(f"{url}/api/status")
+        assert status["people_count"] == 1
+        assert status["active_speaker"]["slug"] == "alice"
+        deleted = delete_json(f"{url}/api/people/alice")
+        assert deleted["ok"] is True
+        listed = get_json(f"{url}/api/people")
+        assert listed["people_count"] == 0
+    finally:
+        server.stop()
+        engine.stop()
+        memory.close()

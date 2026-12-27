@@ -81,6 +81,7 @@ Details: `os/README.md`, `hardware/echo-spot/README.md`.
 - Tap the round face → Settings (volume, mute, persona, voice, language).
 - Tap the **NOIC BEACON** title → IoT / mesh / female-male-neutral / usage ring.
 - Companion: `http://grok-spot.local:8742/status` (also `http://noic-beacon.local:8742/status`)
+- People & Voices (phone UI): `http://grok-spot.local:8742/` — enroll voices and edit friend folders. Optional on-device speaker model: [`PEOPLE.md`](PEOPLE.md).
 - Desktop watcher: `grok-spot-watch status --host grok-spot.local`
 
 Nothing in this guide should be done by a cloud agent against a physical Spot.

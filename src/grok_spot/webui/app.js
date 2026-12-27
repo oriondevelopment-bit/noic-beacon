@@ -1,6 +1,7 @@
 const PERSONAS = ["snarky", "helpful", "jarvis", "concise", "pirate", "friendly"];
 const VOICES = ["Ara", "Rex", "Eve", "Leo", "Sal"];
 const LANGUAGES = ["English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese"];
+const PERSON_CATEGORIES = ["likes", "dislikes", "schedules", "favorites", "birthdays_holidays", "personal_details"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -76,6 +77,9 @@ function applyStatus(snap) {
   $("usage-label").textContent = remain == null ? "—" : `${Math.round(remain)} min left`;
   const frac = Math.max(0, Math.min(1, Number(usage.fraction_used || 0)));
   $("usage-ring").style.setProperty("--pct", `${Math.round(frac * 100)}%`);
+  const active = snap.active_speaker || {};
+  $("active-speaker").textContent = active.display_name || active.slug || "nobody yet";
+  if (snap.people_count != null) $("people-count").textContent = String(snap.people_count);
 }
 
 function renderPeers(inter) {
@@ -91,6 +95,92 @@ function renderPeers(inter) {
     li.textContent = `${peer.hostname} · ${peer.ip} · energy ${Number(peer.audio_energy || 0).toFixed(2)}`;
     ul.appendChild(li);
   });
+}
+
+let selectedSlug = null;
+
+function bullets(items) {
+  return (items || []).join("\n");
+}
+
+function lines(text) {
+  return String(text || "")
+    .split("\n")
+    .map((line) => line.replace(/^\s*[-*+]\s+/, "").trim())
+    .filter(Boolean);
+}
+
+function renderPeople(list, activeSlug) {
+  const ul = $("people-list");
+  ul.innerHTML = "";
+  if (!list || !list.length) {
+    ul.innerHTML = '<li class="muted">No people folders yet</li>';
+    return;
+  }
+  list.forEach((person) => {
+    const li = document.createElement("li");
+    li.className = "people-item" + (person.slug === activeSlug ? " active" : "");
+    li.dataset.slug = person.slug;
+    const enrolled = person.voice_enrolled || person.voiceprint ? "voice enrolled" : "no voiceprint";
+    li.innerHTML = `<span>${person.display_name}</span><span class="tag">${enrolled}</span>`;
+    li.addEventListener("click", () => openPerson(person.slug));
+    ul.appendChild(li);
+  });
+}
+
+async function loadPeople() {
+  const data = await getJSON("/api/people");
+  const active = (data.active_speaker && data.active_speaker.slug) || null;
+  renderPeople(data.people, active);
+  $("people-count").textContent = String(data.people_count || (data.people || []).length);
+  $("active-speaker").textContent = (data.active_speaker && (data.active_speaker.display_name || data.active_speaker.slug)) || "nobody yet";
+  if (selectedSlug) {
+    const still = (data.people || []).some((p) => p.slug === selectedSlug);
+    if (still) await openPerson(selectedSlug);
+    else closePerson();
+  }
+}
+
+async function openPerson(slug) {
+  selectedSlug = slug;
+  const data = await getJSON(`/api/people/${encodeURIComponent(slug)}`);
+  $("person-detail").classList.remove("hidden");
+  $("person-detail-name").textContent = data.display_name || slug;
+  $("person-detail").dataset.slug = data.slug;
+  setToggle($("person-friend"), data.friend_mode !== false, "Friend mode on", "Friend mode off");
+  PERSON_CATEGORIES.forEach((key) => {
+    const el = $(`cat-${key}`);
+    if (el) el.value = bullets((data.categories || {})[key]);
+  });
+  const enrolled = data.voiceprint ? "Voiceprint saved (embeddings only)." : "No voiceprint yet.";
+  $("person-enroll-status").textContent = enrolled;
+}
+
+function closePerson() {
+  selectedSlug = null;
+  $("person-detail").classList.add("hidden");
+}
+
+async function savePersonFolder() {
+  const slug = $("person-detail").dataset.slug;
+  if (!slug) return;
+  const current = await getJSON(`/api/people/${encodeURIComponent(slug)}`);
+  const cats = current.categories || {};
+  for (const key of PERSON_CATEGORIES) {
+    const next = lines($(`cat-${key}`).value);
+    const prev = cats[key] || [];
+    for (const item of prev) {
+      if (!next.includes(item)) {
+        await sendJSON(`/api/people/${encodeURIComponent(slug)}/category`, { category: key, action: "remove", item });
+      }
+    }
+    for (const item of next) {
+      if (!prev.includes(item)) {
+        await sendJSON(`/api/people/${encodeURIComponent(slug)}/category`, { category: key, action: "add", item });
+      }
+    }
+  }
+  await loadPeople();
 }
 
 async function refresh() {
@@ -151,9 +241,57 @@ function bind() {
     await sendJSON("/api/intercom", { type: "invite" });
     await refresh();
   });
+  $("person-add").addEventListener("click", async () => {
+    const name = $("person-name").value.trim();
+    if (!name) return;
+    await sendJSON("/api/people", { name });
+    $("person-name").value = "";
+    await loadPeople();
+  });
+  $("person-activate").addEventListener("click", async () => {
+    const slug = $("person-detail").dataset.slug;
+    if (!slug) return;
+    await sendJSON(`/api/people/${encodeURIComponent(slug)}/activate`, {});
+    await loadPeople();
+    await refresh();
+  });
+  $("person-friend").addEventListener("click", async () => {
+    const slug = $("person-detail").dataset.slug;
+    if (!slug) return;
+    const on = $("person-friend").dataset.on !== "1";
+    await sendJSON(`/api/people/${encodeURIComponent(slug)}/category`, {
+      action: "set_friend_mode",
+      friend_mode: on,
+    });
+    await openPerson(slug);
+  });
+  $("person-enroll").addEventListener("click", async () => {
+    const slug = $("person-detail").dataset.slug;
+    if (!slug) return;
+    const result = await sendJSON(`/api/people/${encodeURIComponent(slug)}/enroll`, { trigger: "mic" });
+    $("person-enroll-status").textContent = result.message || (result.ok ? "Listening for enrollment samples…" : (result.error || "enroll failed"));
+    await loadPeople();
+  });
+  $("person-forget-voice").addEventListener("click", async () => {
+    const slug = $("person-detail").dataset.slug;
+    if (!slug) return;
+    await sendJSON(`/api/people/${encodeURIComponent(slug)}/voiceprint`, {}, "DELETE");
+    await openPerson(slug);
+    await loadPeople();
+  });
+  $("person-save").addEventListener("click", savePersonFolder);
+  $("person-delete").addEventListener("click", async () => {
+    const slug = $("person-detail").dataset.slug;
+    if (!slug) return;
+    await sendJSON(`/api/people/${encodeURIComponent(slug)}`, {}, "DELETE");
+    closePerson();
+    await loadPeople();
+  });
 }
 
 bind();
 refresh();
 loadMemory();
+loadPeople();
 setInterval(refresh, 4000);
+setInterval(loadPeople, 8000);

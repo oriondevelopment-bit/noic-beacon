@@ -627,6 +627,14 @@ def draw_grok_bot(
         label_surf = font_small.render(label, True, METAL_DIM)
         surface.blit(label_surf, label_surf.get_rect(center=(cx, 42)))
 
+    extra = getattr(state, "extra", None) or {}
+    speaker = str(extra.get("speaker") or "").strip()
+    if speaker and font_small:
+        if len(speaker) > 18:
+            speaker = speaker[:16] + "…"
+        who = font_small.render(speaker, True, CYAN)
+        surface.blit(who, who.get_rect(center=(cx, 22)))
+
     caption = str(getattr(state, "caption", "") or "").strip()
     mode_labels = {pose.mode, pose.mode.capitalize(), "Listening", "Thinking", "Speaking", "Snarky", "Alert"}
     if show_captions and caption and caption not in mode_labels and font_small and pose.mode != "idle":

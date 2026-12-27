@@ -126,9 +126,23 @@ DEFAULTS: dict[str, Any] = {
     "memory": {
         "db_path": "~/.local/share/grok-spot/grok-spot.db",
         "markdown_path": None,
+        "people_dir": None,
         "max_people_in_prompt": 12,
         "max_facts_in_prompt": 16,
         "max_notes_in_prompt": 4,
+        "friend_mode": True,
+    },
+    "speaker_id": {
+        "enabled": True,
+        "backend": "sherpa_speaker_id",
+        "model_path": "/data/grok-spot/models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+        "worker": "/data/grok-spot/speaker_id_worker.py",
+        "python_bin": "/data/grok-spot/glibc-py/bin/python3",
+        "threshold": 0.60,
+        "min_audio_seconds": 1.5,
+        "max_audio_seconds": 3.0,
+        "enroll_samples": 3,
+        "friend_mode": True,
     },
     "hardware": {
         "echo_spot": False,
@@ -226,6 +240,20 @@ class AppConfig:
         if raw:
             return expand_path(raw)
         return self.db_path.with_name("MEMORY.md")
+
+    @property
+    def people_dir(self) -> Path:
+        raw = self.section("memory").get("people_dir")
+        if raw:
+            return expand_path(raw)
+        return self.db_path.with_name("people")
+
+    @property
+    def friend_mode(self) -> bool:
+        speaker = self.section("speaker_id")
+        if "friend_mode" in speaker:
+            return bool(speaker.get("friend_mode"))
+        return bool(self.section("memory").get("friend_mode", True))
 
     @property
     def sample_rate(self) -> int:

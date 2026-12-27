@@ -41,6 +41,9 @@ Thumbs.db
 logs/
 *.log
 data/
+/people/
+people/
+*.onnx
 
 # Device backups, flash work, installer secrets (never commit)
 backups/
