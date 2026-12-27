@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/oriondevelopment-bit/noic-beacon/raw/main/schemas/beacon-mobile-v1.json",
+  "title": "NOIC Survival Mobile App ↔ NOIC Beacon integration contract v1.0",
+  "description": "Formal JSON Schema (Draft 2020-12) for pairing, the unified E2E envelope, HTTP capability/mesh endpoints, signed WebSocket command frames on :8743, live state events, and WebRTC signaling. Instances validate against one $defs member via oneOf. Public MIT contract: examples use placeholders only — never real names, IPs, MACs, keys, or secrets. Proprietary noic-core is not part of this schema.",
+  "oneOf": [
+    { "$ref": "#/$defs/PairingPayload" },
+    { "$ref": "#/$defs/PairHandshake" },
+    { "$ref": "#/$defs/E2EEnvelope" },
+    { "$ref": "#/$defs/CapabilitiesResponse" },
+    { "$ref": "#/$defs/MeshSidecarStatus" },
+    { "$ref": "#/$defs/CommandRequest" },
+    { "$ref": "#/$defs/CommandResponse" },
+    { "$ref": "#/$defs/StateEvent" },
+    { "$ref": "#/$defs/WebRtcSignal" }
+  ],
+  "$defs": {
+    "SchemaVersion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Mobile contract version advertised by GET /api/capabilities."
+    },
+    "BeaconId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "description": "Stable Beacon identity. Never a MAC address or personal name."
+    },
+    "KeyType": {
+      "type": "string",
+      "enum": ["x25519", "ed25519"],
+      "description": "x25519 = E2E envelope KEM public key. ed25519 = signature-verify public key."
+    },
+    "Base64Key": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 88,
+      "pattern": "^[A-Za-z0-9+/]+=*$",
+      "description": "Standard Base64 of a 32-byte X25519 or Ed25519 public key. Examples in this file are all-zero placeholders."
+    },
+    "PairToken": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 8,
+      "pattern": "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$",
+      "description": "8-character Crockford-ish pairing code shown on the Beacon screen and encoded in the QR payload. Alphabet omits 0/O/1/I/L."
+    },
+    "LanHost": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "description": "mDNS or LAN hostname the phone tries first (noic-beacon.local / grok-spot.local). Not a public IP."
+    },
+    "HttpPort": {
+      "type": "integer",
+      "const": 8742,
+      "description": "Companion HTTP port. GET /api/capabilities and GET /api/mesh/status live here."
+    },
+    "WsPort": {
+      "type": "integer",
+      "const": 8743,
+      "description": "Companion WebSocket port. Signed cmd frames and E2E envelopes share this socket."
+    },
+    "RelayHost": {
+      "type": "string",
+      "const": "nooneiscoming.us",
+      "description": "Off-LAN encrypted relay. The relay forwards opaque ciphertext only and must not see inner JSON."
+    },
+    "ModuleName": {
+      "type": "string",
+      "enum": [
+        "intercom",
+        "live_listen",
+        "camera",
+        "mesh",
+        "people_voices",
+        "samsung_tv",
+        "smartlife_lights",
+        "matter_nest",
+        "display"
+      ]
+    },
+    "PrivacyBanner": {
+      "description": "Un-bypassable on-screen banner. Beacon MUST paint this before opening mic or camera, and MUST keep it visible for the whole session.",
+      "type": ["string", "null"],
+      "enum": [null, "REMOTE VIEW", "LIVE LISTEN", "INTERCOM"]
+    },
+    "AeadName": {
+      "type": "string",
+      "enum": ["ChaCha20-Poly1305", "AES-256-GCM"]
+    },
+    "KemName": {
+      "type": "string",
+      "enum": ["X25519"]
+    },
+    "Transport": {
+      "type": "string",
+      "enum": ["lan", "relay"]
+    },
+    "IsoTimestampMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch milliseconds. Command frames older than 120 seconds MUST be rejected."
+    },
+    "CommandId": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "Ed25519Signature": {
+      "type": "string",
+      "minLength": 80,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9+/]+=*$",
+      "description": "Base64 Ed25519 signature over canonical JSON of {id, module, action, params, ts} with sorted keys and no extra whitespace. The sig field itself is excluded."
+    },
+    "PairingRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ownerKeyPinning",
+        "physicalConfirmRequired",
+        "revokeRequiresPhysicalConfirm",
+        "repairRequiresPhysicalConfirm",
+        "rejectNonOwnerKeys"
+      ],
+      "properties": {
+        "ownerKeyPinning": {
+          "type": "boolean",
+          "const": true,
+          "description": "After a successful handshake the Beacon pins exactly one owner public key. All later cmd frames MUST verify against that key."
+        },
+        "physicalConfirmRequired": {
+          "type": "boolean",
+          "const": true,
+          "description": "Pairing completes only after a tap on the Beacon 480×480 screen. A phone-only handshake MUST remain pending."
+        },
+        "revokeRequiresPhysicalConfirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Clearing the pinned owner key requires a tap on the Beacon screen. Remote revoke is refused."
+        },
+        "repairRequiresPhysicalConfirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "Re-pairing (replacing the pinned owner key) requires a fresh 8-char token plus a tap on the Beacon screen."
+        },
+        "rejectNonOwnerKeys": {
+          "type": "boolean",
+          "const": true,
+          "description": "Any cmd, WebRTC offer, or envelope authenticated with a key other than the pinned owner key MUST be rejected. No guest keys."
+        }
+      }
+    },
+    "PairingPayload": {
+      "title": "QR / 8-char pairing payload",
+      "description": "Printed as a QR code on the Beacon screen and as a typeable 8-char pairToken. The phone stores this after a physically confirmed handshake. Revoking or re-pairing requires another physical confirmation on the Beacon screen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "beaconId",
+        "pubKey",
+        "keyType",
+        "lanHost",
+        "httpPort",
+        "wsPort",
+        "pairToken"
+      ],
+      "properties": {
+        "beaconId": { "$ref": "#/$defs/BeaconId" },
+        "pubKey": { "$ref": "#/$defs/Base64Key" },
+        "keyType": { "$ref": "#/$defs/KeyType" },
+        "lanHost": { "$ref": "#/$defs/LanHost" },
+        "httpPort": { "$ref": "#/$defs/HttpPort" },
+        "wsPort": { "$ref": "#/$defs/WsPort" },
+        "pairToken": { "$ref": "#/$defs/PairToken" },
+        "relayHost": { "$ref": "#/$defs/RelayHost" },
+        "schemaVersion": { "$ref": "#/$defs/SchemaVersion" },
+        "rules": { "$ref": "#/$defs/PairingRules" }
+      },
+      "examples": [
+        {
+          "beaconId": "beacon-demo-0001",
+          "pubKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "keyType": "x25519",
+          "lanHost": "noic-beacon.local",
+          "httpPort": 8742,
+          "wsPort": 8743,
+          "pairToken": "AB3DEFGH",
+          "relayHost": "nooneiscoming.us",
+          "schemaVersion": "1.0"
+        }
+      ]
+    },
+    "PairHandshake": {
+      "title": "Owner-key pinning handshake",
+      "description": "Sent on ws://:8743 after the phone scans the QR or types the 8-char token. Beacon responds with awaitingPhysicalConfirm until the owner taps the screen. A second handshake with a different ownerPubKey while already paired is refused until revoke/re-pair is physically confirmed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "pairToken", "ownerPubKey", "keyType", "ts"],
+      "properties": {
+        "type": { "type": "string", "const": "pair" },
+        "id": { "$ref": "#/$defs/CommandId" },
+        "pairToken": { "$ref": "#/$defs/PairToken" },
+        "ownerPubKey": { "$ref": "#/$defs/Base64Key" },
+        "keyType": { "type": "string", "const": "ed25519" },
+        "ts": { "$ref": "#/$defs/IsoTimestampMs" },
+        "beaconId": { "$ref": "#/$defs/BeaconId" }
+      }
+    },
+    "E2EEnvelope": {
+      "title": "Unified E2E envelope (LAN + remote relay)",
+      "description": "X25519 KEM + ChaCha20-Poly1305 or AES-256-GCM sealed envelope. The inner plaintext is a JSON CommandRequest, CommandResponse, StateEvent, or WebRtcSignal. The same envelope is sent over LAN ws://:8743 and off-LAN via the nooneiscoming.us relay. The relay MUST see only opaque ciphertext (ek, nonce, ct) and MUST NOT be able to decode the inner JSON.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kem", "aead", "ek", "nonce", "ct", "transport"],
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "kem": { "$ref": "#/$defs/KemName" },
+        "aead": { "$ref": "#/$defs/AeadName" },
+        "ek": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]+=*$",
+          "description": "Base64 ephemeral X25519 public key (32 bytes)."
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]+=*$",
+          "description": "Base64 AEAD nonce (12 bytes for both ChaCha20-Poly1305 and AES-256-GCM)."
+        },
+        "ct": {
+          "type": "string",
+          "minLength": 16,
+          "pattern": "^[A-Za-z0-9+/]+=*$",
+          "description": "Base64 ciphertext + auth tag. Opaque to the relay."
+        },
+        "aad": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]+=*$",
+          "description": "Optional Base64 AAD. Bind to beaconId + transport ('lan' | 'relay')."
+        },
+        "transport": { "$ref": "#/$defs/Transport" },
+        "beaconId": { "$ref": "#/$defs/BeaconId" }
+      }
+    },
+    "ModuleMeta": {
+      "type": "object",
+      "required": ["enabled", "version"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "version": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    },
+    "IntercomModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "dropIn": { "type": "boolean" },
+            "webrtc": { "type": "boolean", "const": true },
+            "privacyBanner": { "type": "string", "const": "INTERCOM" },
+            "notes": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "LiveListenModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "webrtc": { "type": "boolean", "const": true },
+            "micArray": { "type": "boolean" },
+            "privacyBanner": { "type": "string", "const": "LIVE LISTEN" },
+            "notes": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "CameraModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "available": { "type": "boolean" },
+            "webrtc": { "type": "boolean" },
+            "privacyBanner": { "type": "string", "const": "REMOTE VIEW" },
+            "hardware": { "type": "string" },
+            "phase": { "type": "string", "enum": ["unavailable", "phase2_isp", "ready"] },
+            "notes": {
+              "type": "string",
+              "description": "Echo Spot VN94DQ TECHO5 v1 reports camera.enabled=false and camera.available=false until the Phase 2 MediaTek ISP/V4L2 bridge is added."
+            }
+          }
+        }
+      ]
+    },
+    "MeshModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "sidecar": {
+              "type": "boolean",
+              "description": "true only when the optional proprietary noic-core sidecar is installed beside Beacon. This public repo never vendors that binary."
+            },
+            "transports": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["wifi", "lora", "ble", "relay"] }
+            }
+          }
+        }
+      ]
+    },
+    "PeopleVoicesModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "peopleCount": { "type": "integer", "minimum": 0 },
+            "speakerId": { "type": "boolean" },
+            "onDeviceOnly": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "SamsungTvModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "configured": { "type": "boolean" },
+            "tokenPresent": { "type": "boolean" },
+            "lanOnly": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "SmartlifeLightsModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "lightCount": { "type": "integer", "minimum": 0 },
+            "protocol": { "type": "string", "enum": ["tuya-lan"] },
+            "lanOnly": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "MatterNestModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "configured": { "type": "boolean" },
+            "cluster": { "type": "string", "const": "0x0201" },
+            "lanOnly": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "DisplayModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "width": { "type": "integer", "const": 480 },
+            "height": { "type": "integer", "const": 480 },
+            "circular": { "type": "boolean" },
+            "brightnessPct": { "type": "integer", "minimum": 10, "maximum": 100 }
+          }
+        }
+      ]
+    },
+    "ModulesObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intercom",
+        "live_listen",
+        "camera",
+        "mesh",
+        "people_voices",
+        "samsung_tv",
+        "smartlife_lights",
+        "matter_nest",
+        "display"
+      ],
+      "properties": {
+        "intercom": { "$ref": "#/$defs/IntercomModule" },
+        "live_listen": { "$ref": "#/$defs/LiveListenModule" },
+        "camera": { "$ref": "#/$defs/CameraModule" },
+        "mesh": { "$ref": "#/$defs/MeshModule" },
+        "people_voices": { "$ref": "#/$defs/PeopleVoicesModule" },
+        "samsung_tv": { "$ref": "#/$defs/SamsungTvModule" },
+        "smartlife_lights": { "$ref": "#/$defs/SmartlifeLightsModule" },
+        "matter_nest": { "$ref": "#/$defs/MatterNestModule" },
+        "display": { "$ref": "#/$defs/DisplayModule" }
+      }
+    },
+    "ActiveSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "startedTs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/CommandId" },
+        "kind": { "type": "string", "enum": ["intercom", "live_listen", "camera"] },
+        "startedTs": { "$ref": "#/$defs/IsoTimestampMs" },
+        "banner": { "$ref": "#/$defs/PrivacyBanner" }
+      }
+    },
+    "PrivacyState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["banner", "activeSessions", "ownerPaired"],
+      "properties": {
+        "banner": { "$ref": "#/$defs/PrivacyBanner" },
+        "activeSessions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ActiveSession" }
+        },
+        "ownerPaired": { "type": "boolean" }
+      }
+    },
+    "CapabilitiesResponse": {
+      "title": "GET /api/capabilities",
+      "description": "LAN HTTP on :8742. Reflects configured modules, hardware camera availability, and live privacy state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "firmwareVersion",
+        "hardwareModel",
+        "modules",
+        "privacyState"
+      ],
+      "properties": {
+        "schemaVersion": { "$ref": "#/$defs/SchemaVersion" },
+        "firmwareVersion": { "type": "string", "minLength": 1 },
+        "hardwareModel": { "type": "string", "minLength": 1 },
+        "modules": { "$ref": "#/$defs/ModulesObject" },
+        "privacyState": { "$ref": "#/$defs/PrivacyState" },
+        "httpPort": { "$ref": "#/$defs/HttpPort" },
+        "wsPort": { "$ref": "#/$defs/WsPort" },
+        "relayHost": { "$ref": "#/$defs/RelayHost" }
+      }
+    },
+    "MeshRadio": {
+      "type": "string",
+      "enum": ["wifi", "lora", "ble", "none"]
+    },
+    "RelayMode": {
+      "type": "string",
+      "enum": ["lan", "relay", "offline"]
+    },
+    "MeshSidecarStatus": {
+      "title": "GET /api/mesh/status and WS mesh.* events",
+      "description": "Sidecar status for the optional mesh binary. This public repo never includes noic-core; sidecarConnected is false until that sidecar is installed beside Beacon.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "peerCount",
+        "radio",
+        "transports",
+        "uptimeSeconds",
+        "relayMode",
+        "sidecarConnected"
+      ],
+      "properties": {
+        "nodeId": { "$ref": "#/$defs/BeaconId" },
+        "peerCount": { "type": "integer", "minimum": 0 },
+        "radio": { "$ref": "#/$defs/MeshRadio" },
+        "transports": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["wifi", "lora", "ble", "relay"] }
+        },
+        "uptimeSeconds": { "type": "integer", "minimum": 0 },
+        "relayMode": { "$ref": "#/$defs/RelayMode" },
+        "sidecarConnected": { "type": "boolean" }
+      }
+    },
+    "CommandParams": {
+      "type": "object",
+      "description": "Module-specific parameters. Unknown keys are ignored by the router; required keys are documented per action in docs/MOBILE_APP_SCHEMA.md."
+    },
+    "CommandRequest": {
+      "title": "Signed WS command frame (:8743)",
+      "description": "Inner JSON after E2E open, or plaintext on a just-paired LAN socket during tests. When ownerPaired is true the Ed25519 sig is mandatory. Timestamp must be within 120 seconds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "module", "action", "params", "ts", "sig"],
+      "properties": {
+        "id": { "$ref": "#/$defs/CommandId" },
+        "module": { "$ref": "#/$defs/ModuleName" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "params": { "$ref": "#/$defs/CommandParams" },
+        "ts": { "$ref": "#/$defs/IsoTimestampMs" },
+        "sig": { "$ref": "#/$defs/Ed25519Signature" }
+      }
+    },
+    "CommandResponse": {
+      "title": "WS command response frame (:8743)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "ok", "state", "error"],
+      "properties": {
+        "id": { "$ref": "#/$defs/CommandId" },
+        "ok": { "type": "boolean" },
+        "state": {
+          "description": "Module snapshot after the action. null on hard auth/schema failures.",
+          "type": ["object", "null"]
+        },
+        "error": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "StateEvent": {
+      "title": "Live state diff event",
+      "description": "Pushed on :8743 after a successful cmd or when hardware state changes. topic is <module>.<noun> such as mesh.status, display.brightness, intercom.session.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "topic", "payload", "ts"],
+      "properties": {
+        "type": { "type": "string", "const": "event" },
+        "topic": {
+          "type": "string",
+          "pattern": "^(intercom|live_listen|camera|mesh|people_voices|samsung_tv|smartlife_lights|matter_nest|display|privacy)\\.[A-Za-z0-9_]+$"
+        },
+        "payload": { "type": "object" },
+        "ts": { "$ref": "#/$defs/IsoTimestampMs" }
+      }
+    },
+    "SdpType": {
+      "type": "string",
+      "enum": ["offer", "answer"]
+    },
+    "WebRtcMedia": {
+      "type": "string",
+      "enum": ["intercom", "live_listen", "camera"]
+    },
+    "IceCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate"],
+      "properties": {
+        "candidate": { "type": "string", "minLength": 1 },
+        "sdpMid": { "type": ["string", "null"] },
+        "sdpMLineIndex": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "WebRtcSignal": {
+      "title": "WebRTC signaling payload (intercom / live_listen / camera)",
+      "description": "SDP offer/answer and ICE candidates travel inside the E2E-encrypted control channel (never as cleartext on the relay). Beacon MUST display the matching un-bypassable privacy banner before opening mic or camera, and MUST reject any non-owner key. Echo Spot VN94DQ TECHO5 v1 refuses camera signals until the Phase 2 MediaTek ISP/V4L2 bridge exists.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessionId", "media", "kind"],
+      "properties": {
+        "sessionId": { "$ref": "#/$defs/CommandId" },
+        "media": { "$ref": "#/$defs/WebRtcMedia" },
+        "kind": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "sdp": { "type": "string" },
+        "sdpType": { "$ref": "#/$defs/SdpType" },
+        "candidate": { "$ref": "#/$defs/IceCandidate" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "ice" } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["candidate"] }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "enum": ["offer", "answer"] } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["sdp", "sdpType"] }
+        }
+      ]
+    }
+  }
+}

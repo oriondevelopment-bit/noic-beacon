@@ -173,6 +173,8 @@ DEFAULTS: dict[str, Any] = {
         "echo_spot": False,
         "mute_sysfs": "/sys/devices/soc/10010000.keypad/privacy_state",
         "backlight_sysfs": "/sys/class/leds/lcd-backlight/brightness",
+        # Phase 2 MediaTek ISP/V4L2 bridge. Echo Spot VN94DQ TECHO5 v1 stays false.
+        "camera_v4l2": False,
     },
     "logging": {"level": "INFO"},
 }
