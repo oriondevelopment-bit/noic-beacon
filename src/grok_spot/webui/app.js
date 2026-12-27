@@ -28,13 +28,20 @@ async function getJSON(path) {
   return res.json();
 }
 
-async function sendJSON(path, body, method) {
-  const res = await fetch(path, {
-    method: method || "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  return res.json();
+async function sendJSON(path, body, method, timeoutMs) {
+  const ctrl = timeoutMs ? new AbortController() : null;
+  const timer = timeoutMs ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(path, {
+      method: method || "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body || {}),
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    return res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function applyStatus(snap) {
@@ -323,7 +330,8 @@ function bind() {
   });
   $("tv-pair-btn").addEventListener("click", async () => {
     $("tv-discover-out").textContent = "Look at the TV and tap Allow…";
-    const data = await sendJSON("/api/tv/pair", {});
+    // 35s so the UI outlasts PAIR_WAIT_SECONDS (30s) plus TCP/TLS open_timeout.
+    const data = await sendJSON("/api/tv/pair", {}, "POST", 35000);
     $("tv-discover-out").textContent = data.ok ? (data.message || "Paired.") : (data.error || "pair failed");
     await refresh();
   });
