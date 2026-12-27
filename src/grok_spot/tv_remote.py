@@ -115,15 +115,17 @@ KEY_ALIASES = {
     "hdmi": "KEY_SOURCE",
 }
 
-# Well-known Samsung Tizen app ids (2018+). TV Playa is local REST, not an app id.
+# Well-known Samsung Tizen app ids. Values are 2019+ Tizen IDs where Samsung
+# renamed them; 2016–2018 IDs stay in APP_ID_CANDIDATES as fallbacks.
+# TV Playa is local REST, not an app id.
 APP_IDS = {
     "youtube": "111299001912",
-    "netflix": "11101200001",
-    "prime": "3201512006785",
-    "prime video": "3201512006785",
-    "primevideo": "3201512006785",
-    "amazon": "3201512006785",
-    "amazon prime": "3201512006785",
+    "netflix": "3201907018807",
+    "prime": "3201910019365",
+    "prime video": "3201910019365",
+    "primevideo": "3201910019365",
+    "amazon": "3201910019365",
+    "amazon prime": "3201910019365",
     "apple tv": "3201807016597",
     "appletv": "3201807016597",
     "hulu": "3201601007250",
@@ -134,6 +136,21 @@ APP_IDS = {
     "spotify": "3201606009684",
     "browser": "org.tizen.browser",
     "internet": "org.tizen.browser",
+}
+
+# Candidate app IDs in launch/status priority order (2019+ Tizen first, then
+# 2016–2018). Apps Samsung did not rename have a single ID.
+_NETFLIX_IDS = ["3201907018807", "11101200001"]
+_PRIME_IDS = ["3201910019365", "3201512006785"]
+APP_ID_CANDIDATES: dict[str, list[str]] = {
+    name: [app_id] for name, app_id in APP_IDS.items()
+} | {
+    "netflix": _NETFLIX_IDS,
+    "prime": _PRIME_IDS,
+    "prime video": _PRIME_IDS,
+    "primevideo": _PRIME_IDS,
+    "amazon": _PRIME_IDS,
+    "amazon prime": _PRIME_IDS,
 }
 
 PLAYA_PATHS = {
@@ -285,19 +302,39 @@ def resolve_key(name: str) -> str | None:
     return alias if alias in SAMSUNG_KEYS else None
 
 
+def resolve_app_candidates(name: str) -> list[tuple[str, str]]:
+    """Return ``[(app_id, friendly_name), ...]`` in priority order (2019+ first).
+
+    TV Playa is not a Tizen app id and yields an empty list.
+    """
+    raw = str(name or "").strip()
+    if not raw:
+        return []
+    key = raw.lower()
+    if key in {"tv playa", "tvplaya", "tv_playa", "playa"}:
+        return []
+    ids = APP_ID_CANDIDATES.get(key)
+    if ids:
+        return [(app_id, key) for app_id in ids]
+    app_id = APP_IDS.get(key)
+    if app_id:
+        return [(app_id, key)]
+    if raw in APP_IDS.values() or raw[:1].isdigit() or "." in raw:
+        return [(raw, raw)]
+    return []
+
+
 def resolve_app_id(name: str) -> tuple[str | None, str]:
-    """Return (app_id, friendly_name). TV Playa is not a Tizen app id."""
+    """Return the primary (app_id, friendly_name). TV Playa is not a Tizen app id."""
     raw = str(name or "").strip()
     if not raw:
         return None, ""
     key = raw.lower()
     if key in {"tv playa", "tvplaya", "tv_playa", "playa"}:
         return None, "TV Playa"
-    app_id = APP_IDS.get(key)
-    if app_id:
-        return app_id, key
-    if raw in APP_IDS.values() or raw[:1].isdigit() or "." in raw:
-        return raw, raw
+    candidates = resolve_app_candidates(raw)
+    if candidates:
+        return candidates[0]
     return None, raw
 
 
@@ -755,23 +792,30 @@ class SamsungTVRemote:
         check = self._require_ready()
         if check:
             return check
-        app_id, label = resolve_app_id(friendly)
-        if not app_id:
+        candidates = resolve_app_candidates(friendly)
+        if not candidates:
             return {"ok": False, "error": f"unknown TV app '{friendly}'"}
-        url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
-        try:
-            payload = self._http_json("POST", url, timeout=CONNECT_TIMEOUT, json_body={})
-        except Exception as exc:  # noqa: BLE001
-            # Fallback: WebSocket ed.apps.launch
-            result = self._run_ws(
-                wait_connect=True,
-                wait_seconds=SEND_TIMEOUT,
-                messages=[app_launch_payload(app_id)],
-            )
-            if not result.get("ok"):
-                return {"ok": False, "error": str(exc), "app": label, "app_id": app_id}
-            return {"ok": True, "app": label, "app_id": app_id, "via": "websocket"}
-        return {"ok": True, "app": label, "app_id": app_id, "result": payload, "via": "http"}
+        last_error: Exception | None = None
+        for app_id, label in candidates:
+            url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
+            try:
+                payload = self._http_json("POST", url, timeout=CONNECT_TIMEOUT, json_body={})
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                continue
+            return {"ok": True, "app": label, "app_id": app_id, "result": payload, "via": "http"}
+        # All HTTP candidate IDs failed (404 / HTTP error). WebSocket fallback
+        # uses the primary 2019+ Tizen ID.
+        primary_id, label = candidates[0]
+        result = self._run_ws(
+            wait_connect=True,
+            wait_seconds=SEND_TIMEOUT,
+            messages=[app_launch_payload(primary_id)],
+        )
+        if not result.get("ok"):
+            error = str(last_error) if last_error else result.get("error")
+            return {"ok": False, "error": error, "app": label, "app_id": primary_id}
+        return {"ok": True, "app": label, "app_id": primary_id, "via": "websocket"}
 
     def list_apps(self) -> dict[str, Any]:
         check = self._require_ip()
@@ -790,18 +834,24 @@ class SamsungTVRemote:
         return {"ok": True, "apps": payload, "known": _unique_apps()}
 
     def app_status(self, app: str) -> dict[str, Any]:
-        app_id, label = resolve_app_id(app)
-        if not app_id:
+        candidates = resolve_app_candidates(app)
+        if not candidates:
             return {"ok": False, "error": f"unknown TV app '{app}'"}
         check = self._require_ip()
         if check:
             return check
-        url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
-        try:
-            payload = self._http_json("GET", url, timeout=CONNECT_TIMEOUT)
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc), "app": label, "app_id": app_id}
-        return {"ok": True, "app": label, "app_id": app_id, "status": payload}
+        last_error: Exception | None = None
+        for app_id, label in candidates:
+            url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
+            try:
+                payload = self._http_json("GET", url, timeout=CONNECT_TIMEOUT)
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                continue
+            return {"ok": True, "app": label, "app_id": app_id, "status": payload}
+        primary_id, label = candidates[0]
+        error = str(last_error) if last_error else "app not found"
+        return {"ok": False, "error": error, "app": label, "app_id": primary_id}
 
     # --------------------------------------------------------------- TV Playa
     def playa_query(
