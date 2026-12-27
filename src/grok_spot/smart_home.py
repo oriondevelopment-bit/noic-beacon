@@ -68,15 +68,23 @@ class LocalSmartHome:
                 return self.lights.add_light(body)
         if path.startswith("/api/smarthome/lights/") and method == "DELETE":
             light_id = path.rsplit("/", 1)[-1]
-            if light_id and light_id not in {"scan", "control"}:
+            reserved = {"scan", "control", "import-json", "cloud-import"}
+            if light_id and light_id not in reserved:
                 return self.lights.remove_light(light_id)
-        if path == "/api/smarthome/lights/scan" and method == "POST":
+        if path == "/api/smarthome/lights/scan" and method in {"GET", "POST"}:
             timeout = body.get("timeout")
             try:
                 seconds = float(timeout) if timeout not in (None, "") else 8.0
             except (TypeError, ValueError):
                 seconds = 8.0
             return self.lights.scan_lights(timeout=seconds)
+        if path == "/api/smarthome/lights/import-json" and method == "POST":
+            payload = body.get("devices") if isinstance(body.get("devices"), (list, dict)) else body
+            if isinstance(body.get("json"), (list, dict)):
+                payload = body.get("json")
+            return self.lights.import_devices_json(payload)
+        if path == "/api/smarthome/lights/cloud-import" and method == "POST":
+            return self.lights.cloud_import(body)
         if path == "/api/smarthome/lights/control" and method == "POST":
             return self.lights.control(
                 str(body.get("action") or ""),
@@ -92,6 +100,8 @@ class LocalSmartHome:
             return self.thermostat.apply_config(body)
         if path == "/api/smarthome/thermostat/pair" and method == "POST":
             return self.thermostat.commission(str(body.get("pairing_code") or body.get("code") or ""))
+        if path == "/api/smarthome/thermostat/start-bridge" and method == "POST":
+            return self.thermostat.start_bridge()
         if path == "/api/smarthome/thermostat/control" and method == "POST":
             return self.thermostat.control(
                 str(body.get("action") or "status"),

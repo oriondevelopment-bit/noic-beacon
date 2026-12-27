@@ -25,9 +25,11 @@ Older sets that only speak `ws://:8001` (no token) still work: set
 1. Turn the TV **on**.
 2. On your phone (same Wi-Fi): open `http://grok-spot.local:8742/`
    (also `http://noic-beacon.local:8742/`).
-3. **TV Remote → Discover**. Confirm the IP (and MAC if shown).
-4. **Save**, then **Pair**. Look at the TV and tap **Allow**.
+3. **TV Remote → Scan for TV**. Tap your TV in the list (no IP address needed).
+4. Tap **Pair**. Look at the TV and press **Allow** on the remote.
 5. Beacon stores the pairing token locally. Later commands do not re-prompt.
+
+Manual IP/MAC entry is tucked under **Advanced: enter TV IP manually**.
 
 You can also set `tv:` in `config.yaml` (leave `token` empty until Pair fills it):
 
@@ -58,7 +60,7 @@ Tools: `tv_power`, `tv_volume`, `tv_remote`, `tv_launch_app`, `tv_discover`.
 
 ## Phone UI and REST (`:8742`)
 
-Tap controls: Discover / Pair, Power, Vol− / Mute / Vol+, Play / Pause,
+Tap controls: Scan for TV / Pair, Power, Vol− / Mute / Vol+, Play / Pause,
 D-pad, Home / Back / Source, and app buttons (YouTube, Netflix, Prime, Plex,
 Disney+, Spotify). Apps launch **on the TV**, not on the Spot.
 

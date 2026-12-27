@@ -64,6 +64,9 @@ def main() -> int:
         errors.append("firewall plan missing LAN companion ports 8742/8743")
     if "192.168.0.0/16" not in plan:
         errors.append("firewall plan missing RFC1918 LAN allow")
+    for port in ("1900", "5353", "6666", "6667", "7000"):
+        if f"udp dport {port}" not in plan:
+            errors.append(f"firewall plan missing LAN IoT UDP {port}")
 
     index = static_bytes("index.html")
     if not index or b"NOIC BEACON" not in index[0]:
@@ -94,6 +97,20 @@ def main() -> int:
             errors.append("firewall script missing dry-run/--apply")
         if "flush table inet filter" in text:
             errors.append("firewall script must not flush the global filter table")
+        for port in ("1900", "5353", "6666", "6667", "7000"):
+            if port not in text:
+                errors.append(f"firewall script missing LAN IoT UDP {port}")
+    iot = ROOT / "os" / "firewall" / "allow-lan-iot-discovery.sh"
+    if not iot.is_file():
+        errors.append("os/firewall/allow-lan-iot-discovery.sh missing")
+    else:
+        iot_text = iot.read_text(encoding="utf-8")
+        if "192.168.0.0/16" not in iot_text or "xt_multiport" not in iot_text:
+            errors.append("LAN IoT helper missing RFC1918 or multiport fallback")
+        if "tcp" in iot_text.lower() and "-p tcp" in iot_text:
+            errors.append("LAN IoT helper must not open TCP")
+        if "INPUT policy is not modified" not in iot_text:
+            errors.append("LAN IoT helper must not change INPUT policy")
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     if "github.com/oriondevelopment-bit/noic-beacon" not in readme:

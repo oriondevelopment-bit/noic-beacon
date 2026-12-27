@@ -53,6 +53,15 @@ if [ ! -f "$ETC_DIR/grok-spot.env" ]; then
     echo "wrote $ETC_DIR/grok-spot.env — add XAI_API_KEY before starting the service"
 fi
 
+# LAN-only IoT discovery helper (UDP from RFC1918 only). Never opens SSH.
+install -m 0755 "$REPO_DIR/os/firewall/allow-lan-iot-discovery.sh" "$PREFIX/allow-lan-iot-discovery.sh" 2>/dev/null \
+    || cp "$REPO_DIR/os/firewall/allow-lan-iot-discovery.sh" "$PREFIX/allow-lan-iot-discovery.sh"
+# Best-effort apply on this host; missing iptables is not an install failure.
+sh "$PREFIX/allow-lan-iot-discovery.sh" --apply >/dev/null 2>&1 || true
+if [ -d /etc/local.d ]; then
+    install -m 0755 "$REPO_DIR/os/overlay/etc/local.d/grok-spot-lan-iot.start" /etc/local.d/grok-spot-lan-iot.start 2>/dev/null || true
+fi
+
 # Echo Spot defaults: enable hardware mute hook and prefer openWakeWord when present.
 if grep -q "echo_spot: false" "$ETC_DIR/config.yaml" 2>/dev/null; then
     sed -i.bak 's/echo_spot: false/echo_spot: true/' "$ETC_DIR/config.yaml" || true

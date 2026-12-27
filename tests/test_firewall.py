@@ -2,6 +2,8 @@ from pathlib import Path
 
 from grok_spot.firewall import (
     DEFAULT_BLOCK_SUFFIXES,
+    LAN_IOT_UDP_PORTS,
+    RFC1918_CIDRS,
     FirewallEngine,
     FirewallPolicy,
     privacy_badge_label,
@@ -48,6 +50,9 @@ def test_firewall_plan_is_isolated_table() -> None:
     assert "tcp dport { 8742, 8743 } accept" in plan
     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"):
         assert cidr in plan
+    for port in LAN_IOT_UDP_PORTS:
+        assert f"udp dport {port} accept" in plan
+    assert RFC1918_CIDRS == ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
 
 def test_firewall_status_badge_is_local_only() -> None:
@@ -65,6 +70,14 @@ def test_firewall_status_badge_is_local_only() -> None:
     assert "192.168.0.0/16" in text
     assert "10.0.0.0/8" in text
     assert "172.16.0.0/12" in text
+    assert "udp dport ${port} accept" in text
+    for port in ("1900", "5353", "6666", "6667", "7000"):
+        assert port in text
+    iot = Path(__file__).resolve().parents[1] / "os" / "firewall" / "allow-lan-iot-discovery.sh"
+    iot_text = iot.read_text(encoding="utf-8")
+    assert "1900" in iot_text and "6666" in iot_text
+    assert "-p tcp" not in iot_text
+    assert "INPUT policy is not modified" in iot_text
 
 
 def test_live_main_hitboxes_unchanged() -> None:

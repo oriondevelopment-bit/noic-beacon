@@ -15,8 +15,9 @@ have a working TECHO5 image and a partition backup.
 | `overlay/etc/hostname` | `grok-spot` so mDNS stays `grok-spot.local` (also advertises `noic-beacon.local`) |
 | `overlay/etc/motd` | Login banner |
 | `overlay/etc/avahi/services/grok-spot.service` | Advertise companion HTTP |
-| `firewall/` | Local-Only outbound allowlist (dry-run default, isolated `inet grok_spot` table, LAN 8742/8743) |
+| `firewall/` | Local-Only outbound allowlist (dry-run default, isolated `inet grok_spot` table, LAN 8742/8743) plus LAN-only IoT UDP 1900/5353/6666/6667/7000 from RFC1918 |
 | `overlay/etc/local.d/grok-spot-splash.start` | Draw the branded splash on `/dev/fb0` |
+| `overlay/etc/local.d/grok-spot-lan-iot.start` | Boot hook: LAN-only IoT UDP discovery (RFC1918, never SSH) |
 | `branding/` | Notes + generator wrapper |
 
 The splash itself is `chroot /data/alpine-grok /usr/bin/python3 -m grok_spot.splash --fb /dev/fb0`

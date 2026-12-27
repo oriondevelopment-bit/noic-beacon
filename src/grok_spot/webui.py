@@ -171,7 +171,9 @@ def handle_api(
             try:
                 return 200, ctx.handle_smarthome(method, route, body)
             except Exception as exc:  # noqa: BLE001
-                return 200, {"ok": False, "error": str(exc)}
+                from grok_spot.thermostat import friendly_matter_error
+
+                return 200, {"ok": False, "error": friendly_matter_error(exc)}
         extra = ctx.extra() if ctx.extra else {}
         if route in {"/api/smarthome", "/api/smarthome/status"} and method == "GET":
             return 200, extra.get("smart_home") or {"lights": {"count": 0, "lights": []}, "thermostat": {"enabled": False}}
