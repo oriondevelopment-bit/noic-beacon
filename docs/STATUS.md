@@ -18,6 +18,7 @@ Craig’s go-ahead before any flash.
 | 9. Phone Settings / memory web UI | **Implemented.** Vanilla HTML/CSS/JS at `http://grok-spot.local:8742/`. Live YAML persist, sanitized export/import. |
 | 10. Multi-Spot intercom + Wyoming satellite | **Implemented.** LAN beacons, Drop In, nearest-device wake arbitration, Wyoming adapter, Hey Grok / Hey NOIC hook. |
 | 11. PQE provider interface | **Implemented.** Plugin contract + `GROK-PQE/1` envelope. Default unconfigured (no homemade cipher). Optional classical X25519+AES-GCM extra. |
+| 12. People folders + offline speaker ID | **Implemented.** Per-person `people/<slug>/` Markdown folders, friend-mode Grok context, mockable embeddings, sherpa-onnx glibc worker, phone UI + REST. Live ONNX scoring still needs the Echo Spot model install in `docs/PEOPLE.md`. |
 | Docs + tests + dry-run | **Implemented.** See `tests/test_*.py` and `scripts/dry_run_check.py`. |
 
 ## Scaffolded (honest)

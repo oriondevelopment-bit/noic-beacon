@@ -67,6 +67,56 @@
     </div>
   </section>
 
+  <section class="card" id="people-card">
+    <h2>People &amp; Voices</h2>
+    <p class="muted">Local friend folders and on-device voiceprints. Raw audio is never kept.</p>
+    <div class="row">
+      <span class="k">Active speaker</span>
+      <span id="active-speaker" class="v">nobody yet</span>
+    </div>
+    <div class="row">
+      <span class="k">People</span>
+      <span id="people-count" class="v">0</span>
+    </div>
+    <ul id="people-list" class="peers"></ul>
+    <div class="actions">
+      <input id="person-name" type="text" placeholder="Name" autocomplete="off">
+      <button type="button" id="person-add" class="primary">Add person</button>
+    </div>
+    <div id="person-detail" class="hidden">
+      <h3 id="person-detail-name">Person</h3>
+      <div class="toggles">
+        <button type="button" id="person-activate" class="toggle">Set active</button>
+        <button type="button" id="person-friend" class="toggle">Friend mode</button>
+        <button type="button" id="person-enroll">Enroll voice</button>
+        <button type="button" id="person-forget-voice">Forget voice</button>
+      </div>
+      <p id="person-enroll-status" class="muted"></p>
+      <label>Likes
+        <textarea id="cat-likes" rows="3"></textarea>
+      </label>
+      <label>Dislikes
+        <textarea id="cat-dislikes" rows="3"></textarea>
+      </label>
+      <label>Schedules
+        <textarea id="cat-schedules" rows="3"></textarea>
+      </label>
+      <label>Favorites
+        <textarea id="cat-favorites" rows="3"></textarea>
+      </label>
+      <label>Birthdays &amp; holidays
+        <textarea id="cat-birthdays_holidays" rows="3"></textarea>
+      </label>
+      <label>Personal details
+        <textarea id="cat-personal_details" rows="3"></textarea>
+      </label>
+      <div class="actions">
+        <button type="button" id="person-save" class="primary">Save folder</button>
+        <button type="button" id="person-delete">Delete person</button>
+      </div>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Memory</h2>
     <p class="muted">Plain-text twin of <code>grok-spot.db</code>. Edit and save.</p>

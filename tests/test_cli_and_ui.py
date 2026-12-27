@@ -26,6 +26,9 @@ def test_config_defaults_and_voice_alias(tmp_path, monkeypatch) -> None:
     assert cfg.wake_mode == "keyboard"
     assert "model=grok-voice-latest" in cfg.realtime_url
     assert normalize_voice("Rex") == "rex"
+    assert cfg.section("speaker_id")["backend"] == "sherpa_speaker_id"
+    assert cfg.friend_mode is True
+    assert cfg.people_dir.name == "people"
 
 
 def test_wake_backends_and_chime() -> None:

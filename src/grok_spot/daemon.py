@@ -24,6 +24,8 @@ from grok_spot.homeassistant import HomeAssistantClient
 from grok_spot.intercom import IntercomMesh
 from grok_spot.memory import MemoryStore
 from grok_spot.memory_md import viewer_lines
+from grok_spot.people import PeopleStore
+from grok_spot.speaker_id import SpeakerIdEngine, build_embedding_backend
 from grok_spot.mesh import build_mesh_provider
 from grok_spot.netstatus import lan_status
 from grok_spot.mqtt_bridge import MQTTBridge
@@ -50,6 +52,41 @@ class GrokSpotDaemon:
         self.config = config
         self.memory = MemoryStore(config.db_path, markdown_path=config.memory_markdown_path)
         self.tasks = TaskEngine(config.db_path)
+        memory_cfg = config.section("memory")
+        speaker_cfg = config.section("speaker_id")
+        friend_mode = bool(speaker_cfg.get("friend_mode", memory_cfg.get("friend_mode", True)))
+        self.people = PeopleStore(
+            config.people_dir,
+            memory=self.memory,
+            friend_mode_default=friend_mode,
+        )
+        try:
+            self.people.sync_from_memory()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("people folder sync skipped: %s", exc)
+        backend_name = str(speaker_cfg.get("backend") or "sherpa_speaker_id")
+        enabled = bool(speaker_cfg.get("enabled", True)) and backend_name not in {"off", "disabled", "none", "false"}
+        if not enabled:
+            backend_name = "disabled"
+        self.speaker_id = SpeakerIdEngine(
+            self.people,
+            build_embedding_backend(
+                backend_name,
+                worker=str(speaker_cfg.get("worker") or "/data/grok-spot/speaker_id_worker.py"),
+                model_path=str(
+                    speaker_cfg.get("model_path")
+                    or "/data/grok-spot/models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+                ),
+                python_bin=speaker_cfg.get("python_bin"),
+            ),
+            enabled=enabled,
+            threshold=float(speaker_cfg.get("threshold") or 0.60),
+            min_audio_seconds=float(speaker_cfg.get("min_audio_seconds") or 1.5),
+            max_audio_seconds=float(speaker_cfg.get("max_audio_seconds") or 3.0),
+            enroll_samples=int(speaker_cfg.get("enroll_samples") or 3),
+            on_match=self._on_speaker_match,
+            friend_mode_default=friend_mode,
+        )
         self.persona = load_persona(config.persona_name)
         self.voice = resolve_voice(self.persona, config.configured_voice)
         self.language = config.language
@@ -90,6 +127,8 @@ class GrokSpotDaemon:
             smarthome=self.smarthome,
             enable_web_search=bool(tools_cfg.get("web_search", True)),
             enable_x_search=bool(tools_cfg.get("x_search", False)),
+            people=self.people,
+            speaker_id=self.speaker_id,
         )
         offline_cfg = config.section("offline")
         mesh_cfg = config.section("mesh")
@@ -291,6 +330,14 @@ class GrokSpotDaemon:
             extras.append(f"Always reply in {self.language}.")
         if not self.smarthome.enabled:
             extras.append("Smart home control is turned off in Settings.")
+        speaker_ctx = self._speaker_friend_context()
+        if speaker_ctx:
+            extras.append(speaker_ctx)
+        extras.append(
+            "When someone says who they are, or asks you to remember their voice, "
+            "use set_active_speaker / start_voice_enrollment and the person-folder tools. "
+            "Keep likes, dislikes, schedules, favorites, birthdays, and personal details in their folder."
+        )
         return build_system_prompt(
             self.persona,
             summary,
@@ -298,6 +345,133 @@ class GrokSpotDaemon:
             extra_context="\n".join(extras) if extras else None,
             tool_names=self.tools.names,
         )
+
+    def _speaker_friend_context(self) -> str:
+        slug = getattr(self.speaker_id, "active_slug", None)
+        if not slug:
+            return ""
+        try:
+            return self.people.friend_context(slug, global_friend_mode=self.config.friend_mode)
+        except Exception:
+            logger.debug("friend context failed", exc_info=True)
+            return ""
+
+    def _active_speaker_snapshot(self) -> dict[str, Any] | None:
+        slug = getattr(self.speaker_id, "active_slug", None)
+        if not slug:
+            return None
+        try:
+            profile = self.people.read_profile(slug)
+        except FileNotFoundError:
+            return {"slug": slug}
+        data = profile.as_dict()
+        if self.speaker_id.last_result and self.speaker_id.last_result.slug == slug:
+            data["score"] = round(float(self.speaker_id.last_result.score), 4)
+        return data
+
+    def _on_speaker_match(self, result: Any) -> None:
+        slug = getattr(result, "slug", None)
+        name = getattr(result, "display_name", None) or slug
+        if not slug:
+            return
+        self.companion.update_status(caption=f"Hi {name}" if name else self.companion.caption)
+        self._set_ui(extra={"speaker": name})
+        loop = self._loop
+        client = self._active_client
+        if loop is None or client is None:
+            return
+
+        async def _refresh() -> None:
+            try:
+                await client.refresh_instructions(self.build_instructions())
+            except Exception:
+                logger.debug("speaker session refresh failed", exc_info=True)
+
+        try:
+            asyncio.run_coroutine_threadsafe(_refresh(), loop)
+        except Exception:
+            logger.debug("could not schedule speaker session refresh", exc_info=True)
+
+    def handle_people_api(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """REST dispatcher for /api/people used by the phone companion UI."""
+        route = path.rstrip("/") or "/"
+        parts = [p for p in route.split("/") if p]
+        # parts: ["api", "people"] or ["api", "people", slug, ...]
+        try:
+            return self._handle_people_api(method, parts, body)
+        except FileNotFoundError:
+            return 404, {"ok": False, "error": "person not found"}
+        except ValueError as exc:
+            return 400, {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("people API failed: %s", exc)
+            return 500, {"ok": False, "error": str(exc)}
+
+    def _handle_people_api(self, method: str, parts: list[str], body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        if len(parts) < 2 or parts[0] != "api" or parts[1] != "people":
+            return 404, {"ok": False, "error": "not found"}
+        rest = parts[2:]
+        if method == "GET" and not rest:
+            return 200, {
+                "ok": True,
+                "people": self.people.list_summaries(active_slug=self.speaker_id.active_slug),
+                "active_speaker": self._active_speaker_snapshot(),
+                "people_count": len(self.people.list_profiles()),
+                "upcoming": [item.as_dict() for item in self.people.upcoming()],
+                "speaker_id": self.speaker_id.status(),
+            }
+        if method == "POST" and not rest:
+            name = str(body.get("name") or body.get("display_name") or "").strip()
+            if not name:
+                return 400, {"ok": False, "error": "name is required"}
+            profile = self.people.create_person(
+                name,
+                nicknames=body.get("nicknames") or body.get("aliases"),
+                relationship=body.get("relationship"),
+                friend_mode=body.get("friend_mode"),
+                vibe=body.get("vibe"),
+                notes=body.get("notes"),
+            )
+            return 200, {"ok": True, "person": profile.as_dict()}
+        if not rest:
+            return 405, {"ok": False, "error": "method not allowed"}
+        slug = rest[0]
+        action = rest[1] if len(rest) > 1 else None
+        if method == "GET" and action is None:
+            folder = self.people.read_folder(slug)
+            folder["ok"] = True
+            folder["active"] = self.speaker_id.active_slug == folder["slug"]
+            return 200, folder
+        if method == "DELETE" and action is None:
+            result = self.people.delete_person(slug)
+            if result.get("ok") and self.speaker_id.active_slug == slug:
+                self.speaker_id.active_slug = None
+            code = 200 if result.get("ok") else 404
+            return code, result
+        if method == "DELETE" and action == "voiceprint":
+            return 200, self.speaker_id.forget_voiceprint(slug)
+        if method != "POST":
+            return 405, {"ok": False, "error": "method not allowed"}
+        if action == "activate":
+            return 200, self.speaker_id.set_active(slug)
+        if action == "enroll":
+            return 200, self.speaker_id.enroll_audio_payload(slug, body)
+        if action in {"category", "item"}:
+            profile = self.people.resolve(slug)
+            if profile is None:
+                return 404, {"ok": False, "error": "person not found"}
+            result = self.people.apply_category_action(
+                profile.slug,
+                category=body.get("category"),
+                action=str(body.get("action") or "add"),
+                item=body.get("item"),
+                old_item=body.get("old_item"),
+                friend_mode=body.get("friend_mode"),
+                new_item=body.get("new_item"),
+                vibe=body.get("vibe"),
+            )
+            return 200, result
+        return 404, {"ok": False, "error": "not found"}
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -307,6 +481,10 @@ class GrokSpotDaemon:
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
         logger.info("grok-spot starting (wake=%s, persona=%s, voice=%s)", self.config.wake_mode, self.persona.name, self.voice)
+        try:
+            self.speaker_id.start()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("speaker_id not started: %s", exc)
         self._start_companion()
         try:
             self.intercom.start()
@@ -335,6 +513,11 @@ class GrokSpotDaemon:
                     logger.info("wake detector %s attached to raw 16 kHz mic stream", self.wake.name)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("could not attach wake detector to mic: %s", exc)
+        try:
+            if self.speaker_id.attach_audio(self.audio):
+                logger.info("speaker_id attached to raw mic stream")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("could not attach speaker_id to mic: %s", exc)
 
         self._set_ui(mode="idle", status="idle", caption="")
         try:
@@ -433,6 +616,14 @@ class GrokSpotDaemon:
             "memory_preview": viewer_lines(self.memory),
             "wifi": net.wifi,
             "network": net.as_dict(),
+            "active_speaker": self._active_speaker_snapshot(),
+            "people_count": len(self.people.list_profiles()),
+            "speaker_id": {
+                "enabled": self.speaker_id.enabled,
+                "backend": self.speaker_id.backend_name,
+                "available": self.speaker_id.available(),
+                "enrollment": self.speaker_id.enrollment_status(),
+            },
         }
 
     def _webui_context(self) -> WebUIContext:
@@ -448,6 +639,7 @@ class GrokSpotDaemon:
             drop_in=lambda payload: self.intercom.handle_invite(payload).as_dict()
             if payload.get("invite_id") or payload.get("status")
             else self.intercom.invite(payload.get("to_id")).as_dict(),
+            people_dispatch=self.handle_people_api,
         )
 
     def apply_web_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -636,6 +828,10 @@ class GrokSpotDaemon:
             self._set_ui(mode=mode, caption=caption[-80:] if caption else "", status=mode)
 
         self._barge_in_requested = False
+        try:
+            self.speaker_id.begin_identify()
+        except Exception:
+            logger.debug("speaker identify start failed", exc_info=True)
         client = RealtimeClient(
             url=self.config.realtime_url,
             api_key=self.config.api_key,
@@ -672,6 +868,11 @@ class GrokSpotDaemon:
                     await client.send_audio(chunk)
                     if rms_level(chunk) > 0.04:
                         last_activity = time.monotonic()
+                    if not self.speaker_id.attached:
+                        try:
+                            self.speaker_id.feed(chunk, self.config.sample_rate)
+                        except Exception:
+                            pass
                 # Same wake word interrupts Grok mid-sentence (mic uplink stays
                 # echo-muted; the local spotter hears the raw mic instead).
                 hit = self._wake_hit()
@@ -722,6 +923,10 @@ class GrokSpotDaemon:
         self._stop.set()
         self.scheduler.stop()
         self.wake.stop()
+        try:
+            self.speaker_id.stop()
+        except Exception:
+            pass
         self.audio.stop()
         self.ui.stop()
         self.hardware.close()

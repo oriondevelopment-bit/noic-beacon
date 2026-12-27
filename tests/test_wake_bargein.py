@@ -75,6 +75,17 @@ def test_echo_guard_mute_and_paced_playback_helpers() -> None:
     assert convert_spot_playback(b"") == b""
 
 
+def test_audio_raw_listeners_fan_out() -> None:
+    from grok_spot.audio import AudioConfig, NullAudioIO
+
+    audio = NullAudioIO(AudioConfig())
+    hits: list[bytes] = []
+    audio.set_raw_listener(lambda chunk: hits.append(b"kws:" + chunk))
+    audio.add_raw_listener(lambda chunk: hits.append(b"spk:" + chunk))
+    audio._emit_raw(b"\x01\x00")
+    assert hits == [b"kws:\x01\x00", b"spk:\x01\x00"]
+
+
 def test_null_audio_playback_active_and_clear() -> None:
     audio = NullAudioIO(AudioConfig())
     audio.start()

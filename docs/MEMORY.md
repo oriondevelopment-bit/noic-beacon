@@ -6,9 +6,11 @@ human-readable twin:
 ```
 ~/.local/share/grok-spot/grok-spot.db
 ~/.local/share/grok-spot/MEMORY.md
+~/.local/share/grok-spot/people/<slug>/
 ```
 
-Override with `memory.markdown_path` in `config.yaml`.
+Override with `memory.markdown_path` / `memory.people_dir` in `config.yaml`.
+Each person folder is documented in [`PEOPLE.md`](PEOPLE.md).
 
 - Every SQLite write exports Markdown.
 - If `MEMORY.md` is newer than the database on startup, it is imported.
