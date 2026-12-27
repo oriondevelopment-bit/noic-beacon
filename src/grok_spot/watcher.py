@@ -30,6 +30,13 @@ def get_json(url: str, timeout: float = 5.0) -> dict[str, Any]:
     return json.loads(body) if body else {}
 
 
+def delete_json(url: str, timeout: float = 5.0) -> dict[str, Any]:
+    req = urllib.request.Request(url, method="DELETE", headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        body = response.read().decode("utf-8")
+    return json.loads(body) if body else {}
+
+
 def default_base(host: str, port: int) -> str:
     host = host.rstrip("/")
     if host.startswith("http://") or host.startswith("https://"):

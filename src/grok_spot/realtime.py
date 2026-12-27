@@ -107,6 +107,13 @@ class RealtimeClient:
             raise RuntimeError("websocket is not connected")
         await self.ws.send(json.dumps(payload))
 
+    async def refresh_instructions(self, instructions: str) -> None:
+        """Push an updated system prompt (e.g. after a speaker is recognized)."""
+        self.instructions = instructions
+        if self.ws is None:
+            return
+        await self.send_json(self.session_payload())
+
     async def cancel_response(self) -> None:
         """Stop the current spoken response (wake-word / tap barge-in)."""
         self._drop_audio = True

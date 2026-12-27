@@ -118,11 +118,11 @@ class SpotAudioIO(AudioIO):
         self._play_hold_until = 0.0
         self._play_tail_s = ECHO_GUARD_TAIL_S
         self._out_pending = bytearray()
-        # Raw 16 kHz mic tap for the local wake-word spotter (before echo mute).
-        self._raw_listener = None
+        # Raw 16 kHz mic tap for the local wake-word spotter and speaker-id
+        # worker (before echo mute). Multiple listeners via AudioIO helpers.
 
     def set_raw_listener(self, callback) -> None:
-        self._raw_listener = callback
+        super().set_raw_listener(callback)
 
     def playback_active(self) -> bool:
         with self._lock:
@@ -208,8 +208,7 @@ class SpotAudioIO(AudioIO):
             s24 = b[:, :4, 0] | (b[:, :4, 1] << 8) | (b[:, :4, 2] << 16)
             s24 = np.where(s24 >= 0x800000, s24 - 0x1000000, s24)
             mono = np.mean(s24, axis=1) / 16.0
-            listener = self._raw_listener
-            if listener is not None:
+            if self._raw_listeners:
                 try:
                     with self._lock:
                         hw_muted = self._hardware_muted
@@ -217,7 +216,7 @@ class SpotAudioIO(AudioIO):
                         raw16 = b"\x00\x00" * chunk_frames
                     else:
                         raw16 = np.clip(mono, -32768, 32767).astype(np.int16).tobytes()
-                    listener(raw16)
+                    self._emit_raw(raw16)
                 except Exception:
                     pass
             if self._in_rate != self._api_rate:

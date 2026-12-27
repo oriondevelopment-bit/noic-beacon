@@ -179,9 +179,28 @@ ui:
 memory:
   db_path: ~/.local/share/grok-spot/grok-spot.db
   markdown_path: null       # default: MEMORY.md next to grok-spot.db
+  people_dir: null          # default: people/ next to grok-spot.db
+  friend_mode: true         # talk like a friend who knows them (per-person override in profile.md)
   max_people_in_prompt: 12
   max_facts_in_prompt: 16
   max_notes_in_prompt: 4
+
+speaker_id:
+  # Offline speaker recognition (sherpa-onnx embeddings, 100% on-device).
+  # If the ONNX model or glibc helper is missing, Beacon keeps running.
+  enabled: true
+  backend: sherpa_speaker_id   # sherpa_speaker_id | mock | disabled
+  # Lightweight English ERes2Net (~25 MB). Echo Spot aarch64 / 2 GB RAM:
+  #   wget -O /data/grok-spot/models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx \
+  #     https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
+  model_path: /data/grok-spot/models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
+  worker: /data/grok-spot/speaker_id_worker.py
+  python_bin: /data/grok-spot/glibc-py/bin/python3
+  threshold: 0.60
+  min_audio_seconds: 1.5
+  max_audio_seconds: 3.0
+  enroll_samples: 3
+  friend_mode: true
 
 hardware:
   # Set true on a rooted Echo Spot 1st gen (VN94DQ / rook)

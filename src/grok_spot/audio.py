@@ -115,6 +115,7 @@ class AudioIO:
         self.last_input_level = 0.0
         self.last_output_level = 0.0
         self._on_input: Callable[[bytes], None] | None = None
+        self._raw_listeners: list[Callable[[bytes], None]] = []
 
     @property
     def block_frames(self) -> int:
@@ -128,6 +129,20 @@ class AudioIO:
         with self._lock:
             self._hardware_muted = muted
 
+    def set_raw_listener(self, callback: Callable[[bytes], None] | None) -> None:
+        self._raw_listeners = [callback] if callback else []
+
+    def add_raw_listener(self, callback: Callable[[bytes], None]) -> None:
+        if callback and callback not in self._raw_listeners:
+            self._raw_listeners.append(callback)
+
+    def _emit_raw(self, pcm16: bytes) -> None:
+        for listener in list(self._raw_listeners):
+            try:
+                listener(pcm16)
+            except Exception:
+                logger.debug("raw audio listener failed", exc_info=True)
+
     def start(self, on_input: Callable[[bytes], None] | None = None) -> None:
         import sounddevice as sd
 
@@ -138,6 +153,7 @@ class AudioIO:
             if status:
                 logger.debug("audio status: %s", status)
             captured = bytes(indata)
+            self._emit_raw(captured)
             with self._lock:
                 speaking = self._speaking
                 muted = self._hardware_muted

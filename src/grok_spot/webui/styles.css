@@ -30,7 +30,16 @@ select, input[type=range], textarea {
   width: 100%; margin-top: 0.28rem; background: #0b1016; color: var(--ink);
   border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.55rem 0.65rem; font: inherit;
 }
+input[type=text] {
+  flex: 1; min-width: 8rem; background: #0b1016; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.55rem 0.65rem; font: inherit;
+}
 textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8rem; line-height: 1.4; }
+#person-detail textarea { min-height: 4.2rem; }
+#person-detail h3 { margin: 0.85rem 0 0.5rem; font-size: 0.95rem; }
+.people-item { display: flex; justify-content: space-between; gap: 0.6rem; align-items: center; cursor: pointer; }
+.people-item .tag { font-size: 0.7rem; letter-spacing: 0.04em; color: var(--cyan); }
+.people-item.active { color: var(--cyan); }
 .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 button, .file {
   appearance: none; border: 1px solid var(--line); background: #151c26; color: var(--ink);

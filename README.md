@@ -28,6 +28,7 @@ flowchart LR
     RT -->|PCM16 24 kHz| Spk[Speaker]
     RT -->|function calls| Tools[Local tools]
     Tools --> Mem[(SQLite memory)]
+    Tools --> People[people/ folders + voiceprints]
     Tools --> Tasks[Timers / reminders / todos]
     Tools --> HA[Home Assistant / MQTT / Matter]
     Daemon --> UI[480x480 circular UI]
@@ -220,7 +221,9 @@ Household memory is a local SQLite database (`memory.db_path`). Grok Voice recei
 
 On connect, grok-spot injects a compact summary of known people, top facts, and recent session notes into the realtime `instructions` so the model already knows who lives in the house.
 
-Say things like “remember that Jordan is allergic to peanuts” or “what do we know about Alex?”
+Each person also gets a local folder under `people/<slug>/` (likes, dislikes, schedules, favorites, birthdays & holidays, personal details, plus a numerical voiceprint). Offline speaker ID (`sherpa-onnx` embeddings, same glibc-Python helper pattern as the “Grok” wake word) can recognize who is talking and turn on friend-mode context. See [`docs/PEOPLE.md`](docs/PEOPLE.md).
+
+Say things like “remember that Jordan is allergic to peanuts”, “what do we know about Alex?”, or “remember my voice, I’m Alex”.
 
 ## Timers, reminders, todos
 

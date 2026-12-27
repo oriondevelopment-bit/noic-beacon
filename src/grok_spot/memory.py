@@ -274,6 +274,15 @@ class MemoryStore:
             self._conn.execute("UPDATE people SET last_seen = ? WHERE id = ?", (utcnow(), person.id))
             self._commit()
 
+    def delete_person(self, name: str) -> dict[str, Any]:
+        person = self.find_person(name)
+        if person is None:
+            return {"ok": False, "error": "person not found", "deleted": 0}
+        self._conn.execute("DELETE FROM facts WHERE subject_person_id = ?", (person.id,))
+        self._conn.execute("DELETE FROM people WHERE id = ?", (person.id,))
+        self._commit()
+        return {"ok": True, "deleted": person.name, "id": person.id}
+
     def remember_fact(
         self,
         content: str,

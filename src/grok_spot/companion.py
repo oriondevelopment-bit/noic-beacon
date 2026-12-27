@@ -233,7 +233,7 @@ def make_handler(
         def do_OPTIONS(self) -> None:  # noqa: N802
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
 
@@ -270,6 +270,11 @@ def make_handler(
         def do_PUT(self) -> None:  # noqa: N802
             payload = self._read_json()
             if self._api("PUT", payload):
+                return
+            self._send(404, {"ok": False, "error": "not found"})
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            if self._api("DELETE", {}):
                 return
             self._send(404, {"ok": False, "error": "not found"})
 

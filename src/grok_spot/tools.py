@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from grok_spot.homeassistant import HomeAssistantClient
 from grok_spot.memory import MemoryStore
+from grok_spot.people import CATEGORIES, PeopleStore
 from grok_spot.smarthome import SmartHomeController
 from grok_spot.tasks import TaskEngine
 from grok_spot.tv_remote import SamsungTVRemote
@@ -41,12 +42,16 @@ class ToolRegistry:
         *,
         enable_web_search: bool = True,
         enable_x_search: bool = False,
+        people: PeopleStore | None = None,
+        speaker_id: Any | None = None,
     ):
         self.memory = memory
         self.tasks = tasks
         self.ha = ha
         self.smarthome = smarthome
         self.tv = tv
+        self.people = people
+        self.speaker_id = speaker_id
         self.enable_web_search = enable_web_search
         self.enable_x_search = enable_x_search
         self._handlers: dict[str, ToolHandler] = {}
@@ -66,14 +71,7 @@ class ToolRegistry:
                     person_name=args.get("person_name"),
                 ),
                 "forget_fact": lambda args: self.memory.forget_fact(args["fact_id_or_query"]),
-                "upsert_person": lambda args: self.memory.upsert_person(
-                    name=str(args["name"]),
-                    notes=args.get("notes"),
-                    preferences=args.get("preferences"),
-                    nickname=args.get("nickname"),
-                    aliases=args.get("aliases"),
-                    relationship=args.get("relationship"),
-                ),
+                "upsert_person": lambda args: self._upsert_person(args),
                 "list_people": lambda args: {"people": [self.memory._person_dict(p) for p in self.memory.list_people()]},
                 "set_timer": lambda args: self.tasks.set_timer(
                     duration_seconds=int(args["duration_seconds"]),
@@ -94,6 +92,13 @@ class ToolRegistry:
                 "list_todos": lambda args: {"todos": self.tasks.list_todos(person_name=args.get("person_name"))},
                 "complete_todo": lambda args: self.tasks.complete_todo(int(args["todo_id"])),
                 "get_current_time": lambda args: self.tasks.get_current_time(),
+                "set_active_speaker": lambda args: self._set_active_speaker(args),
+                "start_voice_enrollment": lambda args: self._start_voice_enrollment(args),
+                "update_person_folder": lambda args: self._update_person_folder(args),
+                "inspect_person_folder": lambda args: self._inspect_person_folder(args),
+                "forget_person_detail": lambda args: self._forget_person_detail(args),
+                "forget_voiceprint": lambda args: self._forget_voiceprint(args),
+                "delete_person_folder": lambda args: self._delete_person_folder(args),
             }
         )
         if self.ha is not None:
@@ -259,6 +264,72 @@ class ToolRegistry:
                 _schema({"todo_id": {"type": "integer"}}, ["todo_id"]),
             ),
             function_tool("get_current_time", "Get the current local date and time.", _schema({})),
+            function_tool(
+                "set_active_speaker",
+                "Identify who is speaking, switch the active household member, or introduce someone by name (for example when they say 'it's Alice').",
+                _schema(
+                    {
+                        "name": {"type": "string", "description": "Display name or folder slug of the speaker"},
+                    },
+                    ["name"],
+                ),
+            ),
+            function_tool(
+                "start_voice_enrollment",
+                "Start on-device voice enrollment when someone says they want you to remember their voice (for example 'remember my voice, I'm Alex'). Creates their folder if needed and captures a few short speech samples. Never stores raw audio.",
+                _schema(
+                    {
+                        "name": {"type": "string", "description": "Person's name"},
+                        "samples": {"type": "integer", "description": "How many short utterances to capture (default 3)"},
+                    },
+                    ["name"],
+                ),
+            ),
+            function_tool(
+                "update_person_folder",
+                "Add, update, or remove an item in a person's friend folder, or toggle friend_mode. Categories: likes, dislikes, schedules, favorites, birthdays_holidays, personal_details.",
+                _schema(
+                    {
+                        "name": {"type": "string", "description": "Person name or slug; omit to use the active speaker"},
+                        "category": {
+                            "type": "string",
+                            "description": "likes | dislikes | schedules | favorites | birthdays_holidays | personal_details | friend_mode",
+                        },
+                        "action": {"type": "string", "description": "add, update, remove, or set_friend_mode"},
+                        "item": {"type": "string", "description": "The detail to store or remove"},
+                        "old_item": {"type": "string", "description": "Existing text when action is update"},
+                        "friend_mode": {"type": "boolean"},
+                    },
+                    ["category"],
+                ),
+            ),
+            function_tool(
+                "inspect_person_folder",
+                "Read a person's folder (likes, dislikes, schedules, favorites, birthdays, personal details) and upcoming dates in the next 14 days. Omit name to list everyone plus upcoming household dates.",
+                _schema({"name": {"type": "string"}}),
+            ),
+            function_tool(
+                "forget_person_detail",
+                "Remove one stored detail from a person's folder (likes, dislikes, schedules, favorites, birthdays_holidays, or personal_details).",
+                _schema(
+                    {
+                        "name": {"type": "string"},
+                        "category": {"type": "string"},
+                        "item": {"type": "string"},
+                    },
+                    ["item"],
+                ),
+            ),
+            function_tool(
+                "forget_voiceprint",
+                "Delete a person's on-device voiceprint embeddings. Does not delete their friend folder.",
+                _schema({"name": {"type": "string"}}, ["name"]),
+            ),
+            function_tool(
+                "delete_person_folder",
+                "Permanently delete a person's folder, voiceprint, and matching household memory entry. Only when they clearly ask to be forgotten.",
+                _schema({"name": {"type": "string"}}, ["name"]),
+            ),
         ]
         if self.ha is not None:
             schemas.extend(
@@ -403,3 +474,168 @@ class ToolRegistry:
         if isinstance(result, str):
             return result
         return json.dumps(result, ensure_ascii=False, default=str)
+
+    def _upsert_person(self, args: dict[str, Any]) -> Any:
+        result = self.memory.upsert_person(
+            name=str(args["name"]),
+            notes=args.get("notes"),
+            preferences=args.get("preferences"),
+            nickname=args.get("nickname"),
+            aliases=args.get("aliases"),
+            relationship=args.get("relationship"),
+        )
+        if self.people is not None:
+            nicknames = list(args.get("aliases") or [])
+            if args.get("nickname"):
+                nicknames.insert(0, str(args["nickname"]))
+            profile = self.people.ensure_person(str(args["name"]))
+            self.people.update_profile(
+                profile.slug,
+                nicknames=nicknames or None,
+                relationship=args.get("relationship"),
+            )
+            notes = args.get("notes")
+            if notes:
+                items = self.people.list_items(profile.slug, "personal_details")
+                if str(notes) not in items:
+                    self.people.add_item(profile.slug, "personal_details", str(notes))
+        return result
+
+    def _people_or_error(self) -> PeopleStore | dict[str, Any]:
+        if self.people is None:
+            return {"ok": False, "error": "people folders are not configured"}
+        return self.people
+
+    def _resolve_name(self, args: dict[str, Any]) -> str | None:
+        name = args.get("name") or args.get("person_name") or args.get("slug")
+        if name:
+            return str(name)
+        speaker = self.speaker_id
+        if speaker is not None and getattr(speaker, "active_slug", None):
+            return str(speaker.active_slug)
+        return None
+
+    def _set_active_speaker(self, args: dict[str, Any]) -> Any:
+        name = args.get("name") or args.get("person_name")
+        if not name:
+            return {"ok": False, "error": "name is required"}
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        profile = people.resolve(str(name)) or people.create_person(str(name))
+        if self.speaker_id is not None:
+            return self.speaker_id.set_active(profile.slug)
+        people.touch(profile.slug)
+        return {"ok": True, "active_speaker": profile.as_dict()}
+
+    def _start_voice_enrollment(self, args: dict[str, Any]) -> Any:
+        name = args.get("name") or args.get("person_name")
+        if not name:
+            return {"ok": False, "error": "name is required"}
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        profile = people.resolve(str(name)) or people.create_person(str(name))
+        if self.speaker_id is None:
+            return {
+                "ok": True,
+                "slug": profile.slug,
+                "enrolled": False,
+                "message": "Folder is ready. Voice enrollment is unavailable until speaker_id is enabled.",
+            }
+        samples = args.get("samples")
+        return self.speaker_id.start_enrollment(profile.slug, samples=int(samples) if samples else None)
+
+    def _update_person_folder(self, args: dict[str, Any]) -> Any:
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        name = self._resolve_name(args)
+        if not name:
+            return {"ok": False, "error": "name is required (or identify the speaker first)"}
+        profile = people.resolve(name) or people.create_person(name)
+        category = str(args.get("category") or "")
+        action = str(args.get("action") or "add")
+        if category.replace("-", "_") in {"friend_mode", "friendmode"}:
+            action = "set_friend_mode"
+            category = "likes"
+        try:
+            return people.apply_category_action(
+                profile.slug,
+                category=category or None,
+                action=action,
+                item=args.get("item"),
+                old_item=args.get("old_item"),
+                friend_mode=args.get("friend_mode"),
+                new_item=args.get("new_item"),
+                vibe=args.get("vibe"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+
+    def _inspect_person_folder(self, args: dict[str, Any]) -> Any:
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        name = args.get("name") or args.get("person_name") or args.get("slug")
+        if name:
+            profile = people.resolve(str(name))
+            if profile is None:
+                return {"ok": False, "error": f"no folder for '{name}'"}
+            return people.inspect(profile.slug)
+        active = None
+        if self.speaker_id is not None:
+            active = getattr(self.speaker_id, "active_slug", None)
+        payload = people.inspect(None)
+        payload["active_speaker"] = active
+        return payload
+
+    def _forget_person_detail(self, args: dict[str, Any]) -> Any:
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        name = self._resolve_name(args)
+        if not name:
+            return {"ok": False, "error": "name is required"}
+        profile = people.resolve(name)
+        if profile is None:
+            return {"ok": False, "error": "person not found"}
+        category = str(args.get("category") or args.get("from") or "")
+        item = str(args.get("item") or args.get("query") or "")
+        if not item:
+            return {"ok": False, "error": "item is required"}
+        if category:
+            return people.remove_item(profile.slug, category, item)
+        removed_any = []
+        for key in CATEGORIES:
+            result = people.remove_item(profile.slug, key, item)
+            removed_any.extend(result.get("removed") or [])
+        return {"ok": True, "slug": profile.slug, "removed": removed_any}
+
+    def _forget_voiceprint(self, args: dict[str, Any]) -> Any:
+        name = args.get("name") or args.get("person_name")
+        if not name:
+            return {"ok": False, "error": "name is required"}
+        if self.speaker_id is not None:
+            return self.speaker_id.forget_voiceprint(str(name))
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        profile = people.resolve(str(name))
+        if profile is None:
+            return {"ok": False, "error": "person not found"}
+        return people.delete_voiceprint(profile.slug)
+
+    def _delete_person_folder(self, args: dict[str, Any]) -> Any:
+        people = self._people_or_error()
+        if isinstance(people, dict):
+            return people
+        name = args.get("name") or args.get("person_name")
+        if not name:
+            return {"ok": False, "error": "name is required"}
+        profile = people.resolve(str(name))
+        if profile is None:
+            return {"ok": False, "error": "person not found"}
+        if self.speaker_id is not None and getattr(self.speaker_id, "active_slug", None) == profile.slug:
+            self.speaker_id.active_slug = None
+        return people.delete_person(profile.slug)

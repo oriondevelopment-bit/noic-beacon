@@ -36,6 +36,7 @@ class WebUIContext:
     drop_in: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     get_tv: Callable[[], dict[str, Any]] | None = None
     handle_tv: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
+    people_dispatch: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
 
 
 def static_bytes(rel: str) -> tuple[bytes, str] | None:
@@ -159,4 +160,8 @@ def handle_api(
             extra = ctx.extra() if ctx.extra else {}
             return 200, extra.get("tv") or {"enabled": False, "token_present": False}
         return 501, {"ok": False, "error": "TV remote is not wired"}
+    if route == "/api/people" or route.startswith("/api/people/"):
+        if not ctx.people_dispatch:
+            return 501, {"ok": False, "error": "people folders are not wired"}
+        return ctx.people_dispatch(method, route, body)
     return None

@@ -76,6 +76,23 @@ def test_session_config_payload_shape(tools: ToolRegistry) -> None:
 
 
 @pytest.mark.asyncio
+async def test_refresh_instructions_updates_session(tools: ToolRegistry) -> None:
+    ws = FakeWebSocket()
+    client = RealtimeClient(
+        url="wss://example",
+        api_key="test",
+        instructions="You are grok-spot.",
+        voice="ara",
+        tools=tools,
+    )
+    client.ws = ws
+    await client.refresh_instructions("You are talking with Alice.")
+    assert client.instructions == "You are talking with Alice."
+    assert ws.sent[-1]["type"] == "session.update"
+    assert "Alice" in ws.sent[-1]["session"]["instructions"]
+
+
+@pytest.mark.asyncio
 async def test_tool_call_dispatch_loop(tools: ToolRegistry, memory) -> None:
     ws = FakeWebSocket()
     audio_chunks: list[bytes] = []
