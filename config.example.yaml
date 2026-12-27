@@ -189,13 +189,16 @@ pqe:
 
 ota:
   # Pull-only signed updates. The Beacon never opens inbound ports for OTA.
-  # Pin the Ed25519 public key from `python3 tools/sign_release.py generate-keypair`.
+  # Official releases are signed with the baked-in Ed25519 public key below.
+  # Forks/self-hosters may override it. An explicitly blank key refuses updates.
+  # OTA swaps only src/ (plus tools/ and pyproject.toml when present) — never
+  # .env, config.yaml, people/, databases, models, or other runtime state.
   enabled: true
   auto_update: true
   check_hour: 3                  # quiet daily check, local time (boot also checks)
   repo: oriondevelopment-bit/noic-beacon
   manifest_url: https://github.com/oriondevelopment-bit/noic-beacon/releases/latest/download/manifest.json
-  public_key: ""                 # hex or base64; leave empty to fail closed until pinned
+  public_key: "hex:38e495d76010ba85f93425fd08973dbf782553afc1b9008dc014aae202497045"
   install_root: ""
 
 reminders:
