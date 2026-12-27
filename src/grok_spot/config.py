@@ -78,6 +78,21 @@ DEFAULTS: dict[str, Any] = {
         "name": "NOIC Beacon",
         "tv_playa_url": "",
     },
+    "smart_home": {
+        "lights": [],
+        "thermostat": {
+            "enabled": False,
+            "name": "Thermostat",
+            "backend": "matter_server",
+            "matter_server_url": "ws://127.0.0.1:5580/ws",
+            "node_id": None,
+            "endpoint_id": 1,
+            "unit": "F",
+            "min_temp_f": 50,
+            "max_temp_f": 85,
+            "chip_tool": "",
+        },
+    },
     "mesh": {
         "enabled": False,
         "auto_failover": True,

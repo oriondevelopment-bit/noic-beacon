@@ -8,6 +8,7 @@ from typing import Any, Callable
 from grok_spot.homeassistant import HomeAssistantClient
 from grok_spot.memory import MemoryStore
 from grok_spot.people import CATEGORIES, PeopleStore
+from grok_spot.smart_home import LocalSmartHome
 from grok_spot.smarthome import SmartHomeController
 from grok_spot.tasks import TaskEngine
 from grok_spot.tv_remote import SamsungTVRemote
@@ -39,6 +40,7 @@ class ToolRegistry:
         ha: HomeAssistantClient | None = None,
         smarthome: SmartHomeController | None = None,
         tv: SamsungTVRemote | None = None,
+        smart_home: LocalSmartHome | None = None,
         *,
         enable_web_search: bool = True,
         enable_x_search: bool = False,
@@ -50,6 +52,7 @@ class ToolRegistry:
         self.ha = ha
         self.smarthome = smarthome
         self.tv = tv
+        self.smart_home = smart_home
         self.people = people
         self.speaker_id = speaker_id
         self.enable_web_search = enable_web_search
@@ -145,6 +148,25 @@ class ToolRegistry:
                     "tv_playa_query": lambda args: self.tv.playa_query(
                         str(args.get("query") or ""),
                         action=str(args.get("action") or "watch_memory"),
+                    ),
+                }
+            )
+        if self.smart_home is not None:
+            self._handlers.update(
+                {
+                    "control_lights": lambda args: self.smart_home.control_lights(
+                        str(args.get("action") or "status"),
+                        str(args.get("target") or args.get("name") or "all"),
+                        args.get("value", args.get("brightness", args.get("color", args.get("temp")))),
+                        brightness=args.get("brightness"),
+                        color=args.get("color"),
+                        temp=args.get("temp") or args.get("temperature"),
+                    ),
+                    "control_thermostat": lambda args: self.smart_home.control_thermostat(
+                        str(args.get("action") or "status"),
+                        temperature=args.get("temperature") if args.get("temperature") is not None else args.get("temp"),
+                        mode=args.get("mode"),
+                        unit=args.get("unit"),
                     ),
                 }
             )
@@ -458,6 +480,60 @@ class ToolRegistry:
                         ),
                     )
                 )
+        if self.smart_home is not None:
+            schemas.extend(
+                [
+                    function_tool(
+                        "control_lights",
+                        "Control SmartLife / Tuya Wi-Fi lights on the local LAN (no hub). Actions: on, off, brightness, color, temp, status. Target a light name, a room, or 'all'.",
+                        _schema(
+                            {
+                                "action": {
+                                    "type": "string",
+                                    "description": "on, off, brightness, color, temp, or status",
+                                },
+                                "target": {
+                                    "type": "string",
+                                    "description": "Light name, room name, or 'all'",
+                                },
+                                "value": {
+                                    "type": "string",
+                                    "description": "Brightness 1-100, color name/hex, or color temp (warm/neutral/cool or Kelvin)",
+                                },
+                                "brightness": {"type": "integer"},
+                                "color": {"type": "string"},
+                                "temp": {"type": "string"},
+                            },
+                            ["action"],
+                        ),
+                    ),
+                    function_tool(
+                        "control_thermostat",
+                        "Control a Matter thermostat (cluster 0x0201) on the local LAN, including a Nest Thermostat paired via Google Home's Linked Matter apps code. No Google SDM fee. Actions: status, set_temp, set_mode.",
+                        _schema(
+                            {
+                                "action": {
+                                    "type": "string",
+                                    "description": "status, set_temp, or set_mode",
+                                },
+                                "temperature": {
+                                    "type": "number",
+                                    "description": "Target temperature for set_temp",
+                                },
+                                "mode": {
+                                    "type": "string",
+                                    "description": "off, heat, cool, heat_cool, or eco",
+                                },
+                                "unit": {
+                                    "type": "string",
+                                    "description": "F or C (optional; defaults to configured unit)",
+                                },
+                            },
+                            ["action"],
+                        ),
+                    ),
+                ]
+            )
         return schemas
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:

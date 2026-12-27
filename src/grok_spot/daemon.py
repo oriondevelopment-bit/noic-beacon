@@ -34,6 +34,7 @@ from grok_spot.persona import build_system_prompt, load_persona, resolve_voice
 from grok_spot.pqe import build_provider as build_pqe_provider
 from grok_spot.pqe import provider_status
 from grok_spot.realtime import RealtimeClient, SessionState
+from grok_spot.smart_home import LocalSmartHome, local_smart_home_from_mapping
 from grok_spot.smarthome import SmartHomeController
 from grok_spot.spot_settings import persist_settings
 from grok_spot.tasks import TaskEngine, TaskScheduler
@@ -124,6 +125,10 @@ class GrokSpotDaemon:
             tv_config_from_mapping(config.section("tv")),
             config_path=config.config_path,
         )
+        self.local_home = local_smart_home_from_mapping(
+            config.section("smart_home"),
+            config_path=config.config_path,
+        )
         tools_cfg = config.section("tools")
         self.tools = ToolRegistry(
             self.memory,
@@ -131,6 +136,7 @@ class GrokSpotDaemon:
             ha,
             smarthome=self.smarthome,
             tv=self.tv,
+            smart_home=self.local_home,
             enable_web_search=bool(tools_cfg.get("web_search", True)),
             enable_x_search=bool(tools_cfg.get("x_search", False)),
             people=self.people,
@@ -345,6 +351,26 @@ class GrokSpotDaemon:
             extras.append("A Samsung TV is saved but the remote is disabled until enabled or paired.")
         else:
             extras.append("No Samsung TV is paired yet. tv_discover finds TVs on the Wi-Fi.")
+        lights = self.local_home.lights.lights
+        if lights:
+            names = ", ".join(item.name for item in lights[:8])
+            extras.append(
+                f"SmartLife / Tuya Wi-Fi lights on the LAN: {names}. Use control_lights (on/off/brightness/color/temp/status)."
+            )
+        else:
+            extras.append(
+                "No SmartLife lights are configured yet. If asked to control lights, say they need to be added in the phone UI or config.yaml."
+            )
+        thermo = self.local_home.thermostat.config
+        if thermo.configured:
+            extras.append(
+                f"A Matter thermostat named {thermo.name} is paired on the LAN. Use control_thermostat for status, set_temp, and set_mode "
+                f"(off/heat/cool/heat_cool/eco). Temperatures stay between {thermo.min_temp_f:g} and {thermo.max_temp_f:g}°F."
+            )
+        else:
+            extras.append(
+                "The Matter thermostat is not paired yet. Pairing uses the 11-digit code from Google Home → Linked Matter apps & services; no Google SDM developer fee."
+            )
         speaker_ctx = self._speaker_friend_context()
         if speaker_ctx:
             extras.append(speaker_ctx)
@@ -623,6 +649,7 @@ class GrokSpotDaemon:
             "offline": self.offline.status(),
             "smarthome": self.smarthome.summary(),
             "tv": self.tv.summary(),
+            "smart_home": self.local_home.summary(),
             "firewall": fw.as_dict(),
             "privacy_badge": fw.badge,
             "privacy_subtitle": privacy_badge_subtitle(fw.badge),
@@ -657,6 +684,7 @@ class GrokSpotDaemon:
             else self.intercom.invite(payload.get("to_id")).as_dict(),
             get_tv=lambda: self.tv.status(probe=False),
             handle_tv=self.handle_tv_api,
+            handle_smarthome=self.handle_smarthome_api,
             people_dispatch=self.handle_people_api,
         )
 
@@ -720,6 +748,10 @@ class GrokSpotDaemon:
         if route.endswith("/app"):
             return self.tv.launch_app(str(body.get("app") or ""))
         return {"ok": False, "error": f"unknown TV route {route}"}
+
+    def handle_smarthome_api(self, method: str, route: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Companion REST dispatcher for /api/smarthome/*. Never returns Tuya local keys."""
+        return self.local_home.handle_api(method, route, body)
 
     def _apply_brightness(self, value: int, *, persist: bool = True) -> int:
         """Update live backlight, companion snapshot, and optionally config.yaml."""

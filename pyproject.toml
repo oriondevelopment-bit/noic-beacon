@@ -38,7 +38,7 @@ dependencies = [
 [project.optional-dependencies]
 ui = ["pygame>=2.5"]
 wake = ["openwakeword>=0.6"]
-iot = ["paho-mqtt>=2.0"]
+iot = ["paho-mqtt>=2.0", "tinytuya>=1.13"]
 companion = ["zeroconf>=0.132"]
 pqe = ["cryptography>=42"]
 dev = [

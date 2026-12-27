@@ -240,6 +240,8 @@ On the Spot, tap the face to open Settings (volume, mute, persona, Grok voice, l
 
 ## Smart home / IoT
 
+Local Starlink / home Wi-Fi, no hub: **SmartLife / Tuya** bulbs (`control_lights`) and a **Matter thermostat** (`control_thermostat`, cluster `0x0201`) including a Google Nest `Thermostat-1.4` paired with the 11-digit code from Google Home → Linked Matter apps & services — no paid Google SDM developer fee. Phone UI at `:8742` and **More → HOME** on the 480×480 Spot.
+
 Home Assistant REST is unchanged (`HA_URL` + `HA_TOKEN`). Unified tools `smarthome_list` / `smarthome_get` / `smarthome_set` cover lights, plugs, thermostats, locks, and sensors, plus optional MQTT (`pip install 'grok-spot[iot]'`) and Matter devices already joined to HA. See [`docs/SMART_HOME.md`](docs/SMART_HOME.md).
 
 ## Samsung TV remote (local LAN)

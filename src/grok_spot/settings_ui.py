@@ -70,7 +70,7 @@ def draw_more(pygame, surf, fonts, state: SettingsState) -> None:
     pygame.draw.circle(surf, RING, (240, 240), 234, 3)
     t = title_f.render("IOT + SURVIVAL", True, CYAN)
     surf.blit(t, t.get_rect(center=(240, 64)))
-    sub = small_f.render("HA / MQTT / Matter  •  TV  •  mesh", True, DIM)
+    sub = small_f.render("HA / MQTT / Matter  •  TV  •  HOME  •  mesh", True, DIM)
     surf.blit(sub, sub.get_rect(center=(240, 96)))
 
     ha_bg = ON_BG if state.smarthome_enabled else OFF_BG
@@ -87,12 +87,13 @@ def draw_more(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(68, 264, 96, 50), (32, 48, 28), GOLD, "USAGE")
     _pill(pygame, surf, fonts, pygame.Rect(176, 264, 70, 50), (22, 34, 52), (110, 185, 225), "SCREEN")
     _pill(pygame, surf, fonts, pygame.Rect(252, 264, 56, 50), (22, 34, 52), (110, 185, 225), "TV")
+    _pill(pygame, surf, fonts, pygame.Rect(314, 264, 44, 50), (22, 34, 52), (110, 185, 225), "HOME")
     comp_bg = ON_BG if state.companion_enabled else OFF_BG
     _pill(
         pygame,
         surf,
         fonts,
-        pygame.Rect(314, 264, 96, 50),
+        pygame.Rect(364, 264, 50, 50),
         comp_bg,
         LIVE_BD if state.companion_enabled else MUTE_BD,
         "COMP" if state.companion_enabled else "OFF",
@@ -242,6 +243,46 @@ def draw_tv(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
 
 
+def draw_home(pygame, surf, fonts, state: SettingsState) -> None:
+    """SmartLife lights + Matter thermostat on the round 480×480 More → HOME page."""
+    title_f, btn_f, small_f = fonts
+    surf.fill((*PANEL, 255) if surf.get_flags() & pygame.SRCALPHA else PANEL)
+    pygame.draw.circle(surf, RING, (240, 240), 234, 3)
+    t = title_f.render("HOME", True, CYAN)
+    surf.blit(t, t.get_rect(center=(240, 64)))
+    label = str(getattr(state, "home_label", None) or "Lights + thermostat")
+    sub = small_f.render(label[:36], True, DIM)
+    surf.blit(sub, sub.get_rect(center=(240, 96)))
+
+    lights_on = getattr(state, "home_lights_on", None)
+    if lights_on is True:
+        lights_bg, lights_bd, lights_txt = ON_BG, LIVE_BD, "LIGHTS ON"
+    elif lights_on is False:
+        lights_bg, lights_bd, lights_txt = OFF_BG, MUTE_BD, "LIGHTS OFF"
+    else:
+        lights_bg, lights_bd, lights_txt = (22, 34, 52), (110, 185, 225), "LIGHTS"
+    _pill(pygame, surf, fonts, pygame.Rect(72, 122, 336, 48), lights_bg, lights_bd, lights_txt)
+
+    _pill(pygame, surf, fonts, pygame.Rect(72, 190, 90, 46), PILL_BG, PILL_BD, "−")
+    target = getattr(state, "home_target_f", 72.0)
+    temp_txt = btn_f.render(f"{int(target)}°", True, ICE)
+    surf.blit(temp_txt, temp_txt.get_rect(center=(240, 213)))
+    _pill(pygame, surf, fonts, pygame.Rect(318, 190, 90, 46), PILL_BG, PILL_BD, "+")
+
+    mode = str(getattr(state, "home_mode", "") or "").lower()
+    def _mode_pill(rect, key, caption):
+        active = mode in {key, "heat_cool" if key == "auto" else key}
+        bg = ON_BG if active else (22, 34, 52)
+        bd = LIVE_BD if active else (110, 185, 225)
+        _pill(pygame, surf, fonts, rect, bg, bd, caption)
+
+    _mode_pill(pygame.Rect(68, 258, 82, 46), "heat", "HEAT")
+    _mode_pill(pygame.Rect(158, 258, 78, 46), "cool", "COOL")
+    _mode_pill(pygame.Rect(242, 258, 74, 46), "auto", "AUTO")
+    _mode_pill(pygame.Rect(322, 258, 86, 46), "off", "OFF")
+    _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
+
+
 def draw_display(pygame, surf, fonts, state: SettingsState) -> None:
     """Brightness − / % / + on the round 480×480 Display page."""
     title_f, btn_f, small_f = fonts
@@ -288,5 +329,8 @@ def draw_settings_page(
         return
     if state.page == "tv":
         draw_tv(pygame, surf, fonts, state)
+        return
+    if state.page == "home":
+        draw_home(pygame, surf, fonts, state)
         return
     draw_settings(pygame, surf, fonts, state)

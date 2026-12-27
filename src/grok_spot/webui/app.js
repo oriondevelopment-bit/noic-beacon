@@ -73,6 +73,7 @@ function applyStatus(snap) {
   const inter = snap.intercom || {};
   setToggle($("intercom"), inter.enabled !== false, "Intercom on", "Intercom off");
   applyTv(snap.tv || {});
+  applySmartHome(snap.smart_home || {});
   const usage = snap.usage || {};
   const remain = usage.remaining_minutes;
   $("usage-label").textContent = remain == null ? "—" : `${Math.round(remain)} min left`;
@@ -96,6 +97,48 @@ function applyTv(tv) {
   $("tv-pair").textContent = tv.token_present ? "paired" : (tv.use_tls === false ? "no token needed" : "not paired");
   if (document.activeElement !== $("tv-ip")) $("tv-ip").value = ip;
   if (document.activeElement !== $("tv-mac")) $("tv-mac").value = tv.mac || "";
+}
+
+function applySmartHome(home) {
+  const lightsWrap = home.lights || {};
+  const lights = lightsWrap.lights || [];
+  $("sh-lights-state").textContent = lights.length ? `${lights.length} configured` : "none configured";
+  const ul = $("sh-lights");
+  ul.innerHTML = "";
+  if (!lights.length) {
+    ul.innerHTML = '<li class="muted">No SmartLife lights yet</li>';
+  } else {
+    lights.forEach((light) => {
+      const li = document.createElement("li");
+      li.className = "sh-light";
+      const on = light.on === true;
+      li.innerHTML = `
+        <div class="row">
+          <span>${light.name || light.id}</span>
+          <span class="tag">${light.room || ""}</span>
+        </div>
+        <div class="toggles">
+          <button type="button" class="toggle ${on ? "on" : "off"}" data-sh-id="${light.id}" data-sh-act="toggle">${on ? "On" : "Off"}</button>
+          <button type="button" data-sh-id="${light.id}" data-sh-act="remove">Remove</button>
+        </div>
+        <label>Brightness <span>${light.brightness != null ? light.brightness + "%" : "—"}</span>
+          <input type="range" min="1" max="100" value="${light.brightness || 50}" data-sh-bright="${light.id}">
+        </label>`;
+      ul.appendChild(li);
+    });
+  }
+  const therm = home.thermostat || {};
+  const unit = therm.unit || "F";
+  $("sh-therm-current").textContent = therm.current != null ? `${therm.current}°${unit}` : "—";
+  $("sh-therm-target").textContent = therm.target != null ? `${therm.target}°${unit}` : "—";
+  $("sh-therm-mode").textContent = therm.mode || (therm.configured ? "unknown" : "not paired");
+  const mode = String(therm.mode || "").toLowerCase();
+  setToggle($("sh-mode-heat"), mode === "heat", "Heat", "Heat");
+  setToggle($("sh-mode-cool"), mode === "cool", "Cool", "Cool");
+  setToggle($("sh-mode-auto"), mode === "heat_cool" || mode === "auto", "Auto", "Auto");
+  setToggle($("sh-mode-off"), mode === "off", "Off", "Off");
+  window._shTarget = therm.target != null ? Number(therm.target) : 72;
+  window._shUnit = unit;
 }
 
 function renderPeers(inter) {
@@ -302,6 +345,76 @@ function bind() {
   document.querySelectorAll("[data-tv-app]").forEach((btn) => {
     btn.addEventListener("click", () => sendJSON("/api/tv/app", { app: btn.getAttribute("data-tv-app") }));
   });
+  $("sh-lights").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const id = btn.getAttribute("data-sh-id");
+    const act = btn.getAttribute("data-sh-act");
+    if (!id || !act) return;
+    if (act === "remove") {
+      await sendJSON(`/api/smarthome/lights/${encodeURIComponent(id)}`, {}, "DELETE");
+    } else {
+      await sendJSON("/api/smarthome/lights/control", { action: act === "toggle" ? "toggle" : act, target: id });
+    }
+    await refresh();
+    await loadSmartHome();
+  });
+  $("sh-lights").addEventListener("change", async (e) => {
+    const el = e.target;
+    if (!el.getAttribute || !el.getAttribute("data-sh-bright")) return;
+    await sendJSON("/api/smarthome/lights/control", {
+      action: "brightness",
+      target: el.getAttribute("data-sh-bright"),
+      value: Number(el.value),
+    });
+    await loadSmartHome();
+  });
+  $("sh-light-add").addEventListener("click", async () => {
+    const name = $("sh-light-name").value.trim();
+    if (!name) return;
+    await sendJSON("/api/smarthome/lights", {
+      name,
+      room: $("sh-light-room").value.trim(),
+      ip: $("sh-light-ip").value.trim(),
+      device_id: $("sh-light-device").value.trim(),
+      local_key: $("sh-light-key").value,
+      version: "3.3",
+    });
+    $("sh-light-key").value = "";
+    await loadSmartHome();
+  });
+  $("sh-light-scan").addEventListener("click", async () => {
+    $("sh-scan-out").textContent = "Scanning LAN…";
+    const data = await sendJSON("/api/smarthome/lights/scan", {});
+    const found = data.lights || [];
+    $("sh-scan-out").textContent = found.length
+      ? found.map((item) => `${item.name || "Light"} · ${item.ip} · ${item.device_id || ""}`).join("\n")
+      : (data.hint || data.error || "No SmartLife bulbs found");
+    if (found[0] && !$("sh-light-ip").value) {
+      $("sh-light-ip").value = found[0].ip || "";
+      $("sh-light-device").value = found[0].device_id || "";
+    }
+  });
+  async function thermControl(action, extra) {
+    const data = await sendJSON("/api/smarthome/thermostat/control", { action, ...(extra || {}) });
+    $("sh-therm-msg").textContent = data.message || data.error || "";
+    await loadSmartHome();
+  }
+  $("sh-temp-down").addEventListener("click", () => thermControl("set_temp", { temperature: (window._shTarget || 72) - 1, unit: window._shUnit }));
+  $("sh-temp-up").addEventListener("click", () => thermControl("set_temp", { temperature: (window._shTarget || 72) + 1, unit: window._shUnit }));
+  $("sh-mode-heat").addEventListener("click", () => thermControl("set_mode", { mode: "heat" }));
+  $("sh-mode-cool").addEventListener("click", () => thermControl("set_mode", { mode: "cool" }));
+  $("sh-mode-auto").addEventListener("click", () => thermControl("set_mode", { mode: "heat_cool" }));
+  $("sh-mode-off").addEventListener("click", () => thermControl("set_mode", { mode: "off" }));
+  $("sh-therm-pair").addEventListener("click", async () => {
+    const code = $("sh-pair-code").value.trim();
+    $("sh-therm-msg").textContent = "Pairing over Matter…";
+    const data = await sendJSON("/api/smarthome/thermostat/pair", { pairing_code: code });
+    $("sh-therm-msg").textContent = data.message || data.error || "";
+    if (data.ok) $("sh-pair-code").value = "";
+    await loadSmartHome();
+  });
+  $("sh-therm-refresh").addEventListener("click", loadSmartHome);
   $("person-add").addEventListener("click", async () => {
     const name = $("person-name").value.trim();
     if (!name) return;
@@ -350,9 +463,18 @@ function bind() {
   });
 }
 
+async function loadSmartHome() {
+  const data = await getJSON("/api/smarthome/status");
+  applySmartHome(data);
+  const therm = await getJSON("/api/smarthome/thermostat");
+  applySmartHome({ ...(data || {}), thermostat: therm });
+}
+
 bind();
 refresh();
 loadMemory();
 loadPeople();
+loadSmartHome();
 setInterval(refresh, 4000);
 setInterval(loadPeople, 8000);
+setInterval(loadSmartHome, 8000);
