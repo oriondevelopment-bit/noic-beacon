@@ -54,6 +54,10 @@ REQUIRED_DEFS = {
     "SmartlifeLightsModule",
     "MatterNestModule",
     "DisplayModule",
+    "OtaModule",
+    "RemindersModule",
+    "FindDeviceModule",
+    "CheckinModule",
 }
 
 PLACEHOLDER_SIG = (
@@ -225,6 +229,16 @@ def test_capabilities_echo_spot_techo5_v1() -> None:
     assert modules["samsung_tv"]["lanOnly"] is True
     assert modules["smartlife_lights"]["lightCount"] == 1
     assert modules["matter_nest"]["cluster"] == "0x0201"
+    assert modules["ota"]["pullOnly"] is True
+    assert modules["ota"]["inboundPorts"] is False
+    assert modules["ota"]["signed"] is True
+    assert modules["reminders"]["localPersistence"] is True
+    assert modules["reminders"]["hardwareRefresh"] is True
+    assert modules["find_device"]["noApplePassword"] is True
+    assert modules["find_device"]["methods"] == ["webhook", "ntfy", "pushover", "ring_webhook"]
+    assert modules["checkin"]["callerVideo"] is True
+    assert modules["checkin"]["beaconCameraAvailable"] is False
+    assert modules["checkin"]["twoWayAudio"] is True
     privacy = caps["privacyState"]
     assert privacy["banner"] is None
     assert privacy["activeSessions"] == []

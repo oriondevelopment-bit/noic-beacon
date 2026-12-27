@@ -171,7 +171,7 @@ Topics are `<module>.<noun>` (`display.brightness`, `intercom.session`,
 ```json
 {
   "schemaVersion": "1.0",
-  "firmwareVersion": "0.3.0 / TECHO5 v1",
+  "firmwareVersion": "0.4.0 / TECHO5 v1",
   "hardwareModel": "VN94DQ",
   "httpPort": 8742,
   "wsPort": 8743,
@@ -242,6 +242,39 @@ Topics are `<module>.<noun>` (`display.brightness`, `intercom.session`,
       "height": 480,
       "circular": true,
       "brightnessPct": 78
+    },
+    "ota": {
+      "enabled": true,
+      "version": "1.0",
+      "pullOnly": true,
+      "inboundPorts": false,
+      "autoUpdate": true,
+      "signed": true
+    },
+    "reminders": {
+      "enabled": true,
+      "version": "1.0",
+      "localPersistence": true,
+      "spoken": true,
+      "onScreenCard": true,
+      "hardwareRefresh": true
+    },
+    "find_device": {
+      "enabled": true,
+      "version": "1.0",
+      "deviceCount": 0,
+      "methods": ["webhook", "ntfy", "pushover", "ring_webhook"],
+      "noApplePassword": true
+    },
+    "checkin": {
+      "enabled": true,
+      "version": "1.0",
+      "dnd": false,
+      "callerVideo": true,
+      "beaconCameraAvailable": false,
+      "twoWayAudio": true,
+      "privacyBanner": "FAMILY CALL",
+      "notes": "Echo Spot VN94DQ TECHO5 v1 exposes live_listen=true and intercom=true. camera is false until the Phase 2 MediaTek ISP/V4L2 bridge is added."
     }
   },
   "privacyState": {
@@ -421,6 +454,50 @@ Google SDM developer fee.
 ```json
 {"id":"th1","ok":true,"state":{"ok":true,"current":70.0,"target":72.0,"mode":"heat","unit":"F"},"error":null}
 ```
+
+### `ota`
+
+Pull-only signed updates. `pullOnly` is always true; `inboundPorts` is always false.
+
+| action | params |
+| --- | --- |
+| `status` | `{}` |
+| `check` | `{ "apply": false }` |
+| `apply` | `{}` |
+| `config` | `{ "autoUpdate": true }` |
+
+### `reminders`
+
+Local JSON (chmod 600). Still fire when Wi-Fi is down.
+
+| action | params |
+| --- | --- |
+| `list` | `{}` |
+| `add` | `{ "text": "Time to take your pills.", "schedule_kind": "daily", "hour": 8 }` |
+| `complete` | `{ "id": "…" }` |
+| `snooze` | `{ "id": "…", "minutes": 12 }` |
+| `delete` | `{ "id": "…" }` |
+
+### `find_device`
+
+No Apple passwords. Methods: `webhook`, `ntfy`, `pushover`, `ring_webhook`.
+
+| action | params |
+| --- | --- |
+| `list` | `{}` |
+| `ping` | `{ "device": "phone" }` |
+
+### `checkin`
+
+Caller → Beacon video always. Beacon → caller video only when `/dev/video*` exists.
+
+| action | params |
+| --- | --- |
+| `status` | `{}` |
+| `ring` | `{ "token": "…" }` |
+| `answer` | `{}` |
+| `end` | `{}` |
+| `dnd` | `{ "dnd": true }` |
 
 ### `people_voices`
 

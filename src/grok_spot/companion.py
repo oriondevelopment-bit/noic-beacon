@@ -379,7 +379,13 @@ class CompanionServer:
                     if isinstance(payload, dict):
                         mobile = getattr(webui, "mobile", None) if webui is not None else None
                         handled = False
-                        if mobile is not None:
+                        checkin_ws = getattr(webui, "handle_checkin_ws", None) if webui is not None else None
+                        if checkin_ws is not None:
+                            reply = checkin_ws(payload)
+                            if reply is not None:
+                                await websocket.send(json.dumps(reply))
+                                handled = True
+                        if mobile is not None and not handled:
                             reply = mobile.handle_ws_message(payload)
                             if reply is not None:
                                 await websocket.send(json.dumps(reply))

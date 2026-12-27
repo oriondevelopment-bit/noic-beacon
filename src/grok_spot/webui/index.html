@@ -57,6 +57,130 @@
     </div>
   </section>
 
+  <section class="card" id="ota-card">
+    <h2>Updates</h2>
+    <p class="muted">This Beacon checks for signed updates by itself — no USB after the first flash, no open ports.</p>
+    <div class="row">
+      <span class="k">Version</span>
+      <span id="ota-version" class="v">—</span>
+    </div>
+    <div class="row">
+      <span class="k">Last check</span>
+      <span id="ota-last" class="v">—</span>
+    </div>
+    <div class="row">
+      <span class="k">Status</span>
+      <span id="ota-state" class="v">—</span>
+    </div>
+    <div class="toggles">
+      <button type="button" id="ota-auto" class="toggle">Auto-update on</button>
+    </div>
+    <div class="actions">
+      <button type="button" id="ota-check" class="primary">Check for updates</button>
+      <button type="button" id="ota-apply">Install update now</button>
+    </div>
+    <p id="ota-msg" class="muted"></p>
+  </section>
+
+  <section class="card" id="reminders-card">
+    <h2>Reminders</h2>
+    <p class="muted">Spoken and on-screen. They keep working even if Wi-Fi drops.</p>
+    <div class="chips" id="reminder-presets">
+      <button type="button" data-preset="pills">Pills</button>
+      <button type="button" data-preset="blood_pressure">Blood pressure</button>
+      <button type="button" data-preset="call_family">Call family</button>
+    </div>
+    <div class="toggles">
+      <button type="button" id="hw-refresh" class="toggle">Monthly hardware refresh</button>
+    </div>
+    <p class="muted">On the 1st of each month at 11:00 AM this gently asks to unplug the Beacon for 10 seconds, then plug it back in.</p>
+    <ul id="reminder-list" class="peers"></ul>
+    <label>New reminder
+      <input id="reminder-text" type="text" autocomplete="off" placeholder="Take evening pills">
+    </label>
+    <label>When
+      <select id="reminder-kind">
+        <option value="daily">Every day</option>
+        <option value="weekdays">Weekdays</option>
+        <option value="weekly">Once a week</option>
+        <option value="monthly">Once a month</option>
+        <option value="once">One time</option>
+      </select>
+    </label>
+    <div class="actions">
+      <input id="reminder-hour" type="text" inputmode="numeric" placeholder="8" aria-label="Hour">
+      <input id="reminder-minute" type="text" inputmode="numeric" placeholder="00" aria-label="Minute">
+      <button type="button" id="reminder-add" class="primary">Add reminder</button>
+    </div>
+  </section>
+
+  <section class="card" id="find-card">
+    <h2>Find My Devices</h2>
+    <p class="lead">Ring a phone or tablet from this Beacon. Two short steps — no Apple password.</p>
+    <ol class="guide">
+      <li>On the iPhone or iPad, make a Shortcut that plays a loud alert (or opens Find My).</li>
+      <li>Give that Shortcut a webhook / ntfy / Pushover / Pushcut trigger, paste it below, tap Save, then <strong>Ring / Ping Now</strong>.</li>
+    </ol>
+    <ul id="find-list" class="peers"></ul>
+    <label>Name
+      <input id="find-name" type="text" autocomplete="off" placeholder="Phone">
+    </label>
+    <label>Kind
+      <select id="find-kind">
+        <option value="iphone">iPhone</option>
+        <option value="ipad">iPad</option>
+      </select>
+    </label>
+    <label>How to ring it
+      <select id="find-method">
+        <option value="webhook">Webhook (Shortcut / Pushcut / Home Assistant)</option>
+        <option value="ntfy">ntfy</option>
+        <option value="pushover">Pushover</option>
+        <option value="ring_webhook">Ring / call webhook</option>
+      </select>
+    </label>
+    <label>HTTPS URL or ntfy topic
+      <input id="find-url" type="text" autocomplete="off" placeholder="https://… or topic name">
+    </label>
+    <div class="actions">
+      <button type="button" id="find-save" class="primary">Save device</button>
+    </div>
+    <p id="find-msg" class="muted"></p>
+  </section>
+
+  <section class="card" id="checkin-card">
+    <h2>Family Check-In</h2>
+    <p class="muted">Approved family can say hello, talk, and show their camera on this 480×480 screen.</p>
+    <div class="row">
+      <span class="k">Camera on this Beacon</span>
+      <span id="checkin-cam" class="v">—</span>
+    </div>
+    <p id="checkin-cam-note" class="muted"></p>
+    <div class="toggles">
+      <button type="button" id="checkin-dnd" class="toggle">Do Not Disturb off</button>
+      <button type="button" id="checkin-auto" class="toggle">Ask before answering</button>
+    </div>
+    <p class="muted">Family Auto-Answer plays a 5-second chime and warning on the screen before the call connects.</p>
+    <div class="row">
+      <span class="k">Call</span>
+      <span id="checkin-state" class="v">idle</span>
+    </div>
+    <div class="actions">
+      <button type="button" id="checkin-answer" class="primary">Answer</button>
+      <button type="button" id="checkin-end">End call</button>
+    </div>
+    <video id="checkin-preview" class="hidden" playsinline autoplay muted></video>
+    <p id="checkin-msg" class="muted"></p>
+    <h3>Approved family</h3>
+    <ul id="checkin-callers" class="peers"></ul>
+    <label>Name
+      <input id="checkin-caller-name" type="text" autocomplete="off" placeholder="Family member">
+    </label>
+    <div class="actions">
+      <button type="button" id="checkin-add-caller" class="primary">Add approved caller</button>
+    </div>
+  </section>
+
   <section class="card" id="tv-card">
     <h2>TV Remote</h2>
     <p class="muted">Samsung Tizen on this Wi-Fi. LOCAL ONLY — no hub, no streaming on Beacon. No IP address needed.</p>

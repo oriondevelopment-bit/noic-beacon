@@ -311,6 +311,11 @@ def friendly_matter_error(exc: BaseException | str | None) -> str:
     )
     if any(token in lowered for token in fingerprints):
         return BRIDGE_MISSING_MSG
+    if "bluetooth commissioning is not available" in lowered or "bluetooth_enabled" in lowered:
+        return (
+            "This Beacon pairs thermostats over Wi-Fi only. Use the 11-digit Matter code "
+            "from Google Home — no Bluetooth and no IP address needed."
+        )
     if "pairing" in lowered and "fail" in lowered:
         return (
             "Matter pairing did not finish. Get a fresh 11-digit code from Google Home "
@@ -519,14 +524,14 @@ class MatterServerBackend:
         return last if writes else {"ok": True}
 
     def commission(self, pairing_code: str, node_id: int | None = None) -> dict[str, Any]:
-        args: dict[str, Any] = {"code": pairing_code}
-        if node_id is not None:
-            args["node_id"] = int(node_id)
-        result = self._call("commission_with_code", args)
+        # python-matter-server 8.x (bluetooth_enabled: false on Echo Spot) requires
+        # network_only=true. It does not accept a node_id argument.
+        _ = node_id
+        result = self._call("commission_with_code", commission_with_code_args(pairing_code))
         if result.get("ok"):
-            payload = result.get("result") if isinstance(result.get("result"), dict) else {}
-            found = payload.get("node_id") or payload.get("nodeId") or node_id
-            result["node_id"] = int(found) if found is not None else node_id
+            found = parse_commission_node_id(result.get("result"))
+            if found is not None:
+                result["node_id"] = found
         return result
 
     def _write_attr(self, node_id: int, path: str, value: Any) -> dict[str, Any]:
@@ -900,13 +905,21 @@ class MatterThermostat:
                 ),
             }
         node_id = result.get("node_id")
+        if node_id is None:
+            node_id = parse_commission_node_id(result.get("result"))
         if node_id is not None:
             try:
                 self.config.node_id = int(node_id)
             except (TypeError, ValueError):
-                pass
+                node_id = None
         if self.config.node_id is None:
-            self.config.node_id = 1
+            return {
+                "ok": False,
+                "error": friendly_matter_error(
+                    "Matter pairing finished but the bridge did not return a node id. "
+                    "Get a fresh 11-digit code from Google Home and try again."
+                ),
+            }
         self.config.enabled = True
         self._persist()
         return {
@@ -1070,18 +1083,86 @@ def _extract_int(text: Any) -> int | None:
         return None
 
 
+def commission_with_code_args(pairing_code: str) -> dict[str, Any]:
+    """Args for python-matter-server 8.x ``commission_with_code``.
+
+    Echo Spot runs the bridge with ``bluetooth_enabled: false``, so Wi-Fi
+    commissioning must pass ``network_only: true``. ``node_id`` is not a
+    supported argument and must not be sent.
+    """
+    return {"code": pairing_code, "network_only": True}
+
+
+def parse_commission_node_id(result: Any) -> int | None:
+    """Pull a Matter node id out of python-matter-server's commission result."""
+    if result is None:
+        return None
+    if isinstance(result, bool):
+        return None
+    if isinstance(result, int):
+        return int(result)
+    if isinstance(result, str) and result.strip().isdigit():
+        return int(result.strip())
+    if not isinstance(result, dict):
+        return None
+    for key in ("node_id", "nodeId"):
+        value = result.get(key)
+        if value in (None, "", False):
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    node = result.get("node") or result.get("matter_node") or result.get("data")
+    if node is not None and node is not result:
+        found = parse_commission_node_id(node)
+        if found is not None:
+            return found
+    return None
+
+
+def classify_matter_ws_message(message_id: str, msg: dict[str, Any] | None) -> str:
+    """Classify one python-matter-server WebSocket frame.
+
+    Returns ``skip`` for greetings/events (empty or missing ``message_id``,
+    ``event`` / ``server_info`` frames), ``error`` for a matching error
+    reply, and ``result`` for the matching RPC response. Never treat a
+    greeting as the reply to ``commission_with_code``.
+    """
+    if not isinstance(msg, dict):
+        return "skip"
+    got = msg.get("message_id")
+    if got in (None, ""):
+        return "skip"
+    if str(got) != str(message_id):
+        return "skip"
+    event = msg.get("event")
+    if event and "result" not in msg and msg.get("error_code") in (None, 0) and "error" not in msg:
+        return "skip"
+    if msg.get("error_code") not in (None, 0):
+        return "error"
+    if "error" in msg and msg.get("result") is None and msg.get("error_code"):
+        return "error"
+    return "result"
+
+
+def matter_rpc_error_text(msg: dict[str, Any]) -> str:
+    return str(msg.get("details") or msg.get("error") or msg.get("error_code") or "matter-server error")
+
+
 def _ws_rpc(url: str, command: str, args: dict[str, Any]) -> dict[str, Any]:
     """Blocking helper around python-matter-server's JSON WebSocket protocol."""
     timeout = COMMISSION_TIMEOUT if "commission" in command else RPC_TIMEOUT
     try:
         import asyncio
+        import uuid
 
         import websockets
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": str(exc)}
 
     async def session() -> dict[str, Any]:
-        message_id = "1"
+        message_id = uuid.uuid4().hex[:12]
         payload = {"message_id": message_id, "command": command, "args": args or {}}
         async with websockets.connect(url, open_timeout=CONNECT_TIMEOUT, close_timeout=1.0) as ws:
             await ws.send(json.dumps(payload))
@@ -1095,19 +1176,11 @@ def _ws_rpc(url: str, command: str, args: dict[str, Any]) -> dict[str, Any]:
                     msg = json.loads(raw) if isinstance(raw, (str, bytes, bytearray)) else {}
                 except json.JSONDecodeError:
                     continue
-                if not isinstance(msg, dict):
+                kind = classify_matter_ws_message(message_id, msg if isinstance(msg, dict) else None)
+                if kind == "skip":
                     continue
-                if str(msg.get("message_id") or "") not in {"", message_id} and msg.get("message_id") != message_id:
-                    # Skip event spam from start_listening-style servers.
-                    if msg.get("message_id") and msg.get("message_id") != message_id:
-                        continue
-                if msg.get("error_code") not in (None, 0):
-                    return {
-                        "ok": False,
-                        "error": str(msg.get("details") or msg.get("error") or msg.get("error_code")),
-                    }
-                if "error" in msg and msg.get("result") is None and msg.get("error_code"):
-                    return {"ok": False, "error": str(msg.get("error"))}
+                if kind == "error":
+                    return {"ok": False, "error": matter_rpc_error_text(msg)}
                 return {"ok": True, "result": msg.get("result", msg)}
 
     try:

@@ -123,6 +123,10 @@ input[type=text] {
 .tv-apps { grid-template-columns: 1fr 1fr 1fr; }
 .tv-power { margin-top: 0.55rem; }
 code { color: var(--cyan); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.35rem 0 0.7rem; }
+.chips button { padding: 0.45rem 0.75rem; border-radius: 999px; font-size: 0.85rem; }
+.chips button.on { border-color: var(--cyan); color: var(--cyan); }
+#checkin-preview { width: 100%; max-height: 12rem; border-radius: 0.8rem; background: #0b1016; margin-top: 0.6rem; }
 @media (min-width: 720px) {
   body { padding-top: 1.5rem; }
 }

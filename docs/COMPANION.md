@@ -19,6 +19,10 @@ Companion HTTP listens on **port 8742** (WebSocket on **8743**).
 - `POST http://grok-spot.local:8742/api/settings` — voice/persona/language/mute/mesh/firewall
 - `GET/PUT http://grok-spot.local:8742/api/memory` — `MEMORY.md`
 - `GET/POST http://grok-spot.local:8742/api/people` — people folders, voice enrollment, active speaker
+- `GET/POST http://grok-spot.local:8742/api/ota/*` — pull-only signed updates (`status`, `check`, `apply`, `config`)
+- `GET/POST/DELETE http://grok-spot.local:8742/api/reminders` — local spoken + on-screen reminders
+- `GET/POST/DELETE http://grok-spot.local:8742/api/find-device` — Find My Phone / iPad (webhook, ntfy, Pushover, ring)
+- `GET/POST/DELETE http://grok-spot.local:8742/api/checkin` — Family Check-In (PIN/token, DND, auto-answer)
 - `GET/POST http://grok-spot.local:8742/api/config/export|import` — sanitized clone bundle
 - `POST http://grok-spot.local:8742/companion/events`  `{"type":"step","title":"Running tests","status":"running"}`
 - `POST http://grok-spot.local:8742/companion/complete` `{"title":"Done"}`

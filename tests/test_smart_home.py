@@ -44,10 +44,13 @@ from grok_spot.thermostat import (
     ThermostatConfig,
     c_to_f,
     clamp_temp_f,
+    classify_matter_ws_message,
+    commission_with_code_args,
     f_to_c,
     friendly_matter_error,
     matter_hundredths_c,
     normalize_mode,
+    parse_commission_node_id,
     parse_temperature,
     persist_thermostat,
     start_matter_bridge,
@@ -741,6 +744,45 @@ def test_thermostat_plain_english_status_and_loopback_bridge() -> None:
     thermo = MatterThermostat(ThermostatConfig(enabled=True), backend=FakeMatter())
     bridged = thermo.start_bridge(binary="matter-server", popen=popen, reachable=lambda: False)
     assert bridged["ok"] is True
+    bluetooth = friendly_matter_error("Bluetooth commissioning is not available.")
+    assert "Wi-Fi" in bluetooth
+    assert "Bluetooth commissioning is not available" not in bluetooth
+
+
+def test_matter_ws_skips_greeting_and_requires_message_id() -> None:
+    mid = "abc123"
+    assert classify_matter_ws_message(mid, None) == "skip"
+    assert classify_matter_ws_message(mid, {"server_info": {"fabric_id": 1}}) == "skip"
+    assert classify_matter_ws_message(mid, {"message_id": "", "result": True}) == "skip"
+    assert classify_matter_ws_message(mid, {"message_id": None, "event": "node_added"}) == "skip"
+    assert classify_matter_ws_message(mid, {"message_id": "other", "result": {"node_id": 1}}) == "skip"
+    assert classify_matter_ws_message(mid, {"message_id": mid, "event": "node_added"}) == "skip"
+    assert classify_matter_ws_message(mid, {"message_id": mid, "error_code": 1, "details": "nope"}) == "error"
+    assert classify_matter_ws_message(mid, {"message_id": mid, "result": {"node_id": 7}}) == "result"
+
+
+def test_commission_with_code_is_network_only_and_omits_node_id() -> None:
+    args = commission_with_code_args("12345678901")
+    assert args == {"code": "12345678901", "network_only": True}
+    assert "node_id" not in args
+    captured: list[tuple] = []
+
+    def rpc(command, payload):
+        captured.append((command, dict(payload)))
+        return {"ok": True, "result": {"node_id": 42}}
+
+    backend = MatterServerBackend("ws://127.0.0.1:5580/ws", rpc=rpc)
+    result = backend.commission("12345678901", node_id=99)
+    assert captured[0][0] == "commission_with_code"
+    assert captured[0][1] == {"code": "12345678901", "network_only": True}
+    assert "node_id" not in captured[0][1]
+    assert result["ok"] is True
+    assert result["node_id"] == 42
+    assert parse_commission_node_id(True) is None
+    assert parse_commission_node_id(False) is None
+    assert parse_commission_node_id(1) == 1
+    assert parse_commission_node_id({"node": {"node_id": "18"}}) == 18
+    assert parse_commission_node_id({"result": True}) is None
 
 
 def test_handle_api_import_and_start_bridge_routes(tmp_path: Path) -> None:

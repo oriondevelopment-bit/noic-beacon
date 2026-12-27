@@ -227,12 +227,20 @@ Say things like “remember that Jordan is allergic to peanuts”, “what do we
 
 ## Timers, reminders, todos
 
-Local tools, also stored in SQLite:
+Local tools. Timers and todos stay in SQLite; spoken household reminders persist as chmod-600 JSON so they still fire when Wi-Fi drops:
 
 - `set_timer`, `cancel_timer`, `list_timers` — a finished timer plays a synthesized chime and updates the screen
-- `add_reminder`, `list_reminders`, `complete_reminder`
+- `add_reminder`, `list_reminders`, `complete_reminder`, `snooze_reminder`, `delete_reminder` — daily / weekdays / weekly / monthly, plus a high-contrast 480×480 card until the person says they took them
+- A built-in monthly hardware-refresh reminder (1st of the month at 11:00 local) asks to unplug power for 10 seconds so older Echo hardware can come up clean and check for updates
 - `add_todo`, `list_todos`, `complete_todo`
 - `get_current_time`
+- `find_device` — “Where’s my phone?” / “Find my iPad” via webhook, ntfy, Pushover, or a ring URL (never an Apple password)
+
+See [`docs/FAMILY.md`](docs/FAMILY.md) for the family-facing companion cards (Updates, Reminders, Find My Devices, Family Check-In).
+
+## Signed pull-only updates (OTA)
+
+After the first USB flash, the Beacon pulls a signed JSON manifest over HTTPS (GitHub Releases by default), verifies **Ed25519 + SHA-256**, stages the tarball, swaps atomically, and rolls back automatically if the new version does not come up healthy. No inbound ports, no SSH. Maintainers sign with `python3 tools/sign_release.py`. Pin `ota.public_key` in `config.yaml`. Extra: `pip install 'grok-spot[ota]'`.
 
 ## Touchscreen Settings
 
@@ -254,7 +262,7 @@ If the internet drops (or you tap **MESH ON**), grok-spot fails over to a NOIC M
 
 ## Live Agent Companion Mode + phone Settings
 
-Open **`http://grok-spot.local:8742/`** (also **`http://noic-beacon.local:8742/`**) on a phone on the same Wi-Fi for Settings, `MEMORY.md`, privacy badge, usage ring, and a sanitized config export (no API keys). JSON remains at `/status`; WebSocket on 8743. Stream agent/build steps from a Mac with `grok-spot-watch` (alias: `noic-beacon-watch`). Finished tasks wink the Grok Bot face and play a chime. Usage ring is a **local** session-minute estimate + monthly reset, not billed xAI data. Optional ESP32-C3 **NOIC Beacon Mini** keychain firmware is scaffolded in `firmware/grok-spot-mini/`. See [`docs/COMPANION.md`](docs/COMPANION.md).
+Open **`http://grok-spot.local:8742/`** (also **`http://noic-beacon.local:8742/`**) on a phone on the same Wi-Fi for Settings, `MEMORY.md`, privacy badge, usage ring, **Updates**, **Reminders**, **Find My Devices**, **Family Check-In**, and a sanitized config export (no API keys). JSON remains at `/status`; WebSocket on 8743. Stream agent/build steps from a Mac with `grok-spot-watch` (alias: `noic-beacon-watch`). Finished tasks wink the Grok Bot face and play a chime. Usage ring is a **local** session-minute estimate + monthly reset, not billed xAI data. Optional ESP32-C3 **NOIC Beacon Mini** keychain firmware is scaffolded in `firmware/grok-spot-mini/`. See [`docs/COMPANION.md`](docs/COMPANION.md) and [`docs/FAMILY.md`](docs/FAMILY.md).
 
 The **NOIC Survival** iOS/Android app speaks a versioned LAN-first contract: QR / 8-char pairing, E2E envelopes on `:8743` (and `nooneiscoming.us` off-LAN), `GET /api/capabilities`, `GET /api/mesh/status`, and signed module cmds. Schema: [`schemas/beacon-mobile-v1.json`](schemas/beacon-mobile-v1.json). Guide: [`docs/MOBILE_APP_SCHEMA.md`](docs/MOBILE_APP_SCHEMA.md).
 

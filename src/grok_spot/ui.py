@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from grok_spot.bot_face import DEMO_SEQUENCE, draw_grok_bot, load_fonts
+from grok_spot.checkin import checkin_hit_test, draw_checkin_overlay
+from grok_spot.reminders import draw_reminder_card, reminder_hit_test
 from grok_spot.settings_ui import draw_settings_page
 from grok_spot.spot_settings import SettingsState, apply_action, hit_test
 from grok_spot.usage import UsageSnapshot, next_reset, previous_reset
@@ -107,6 +109,7 @@ class RoundUI:
         circular: bool = True,
         show_captions: bool = True,
         on_key: Callable[[str], None] | None = None,
+        on_overlay: Callable[[str, str], None] | None = None,
         persona: str = "snarky",
     ):
         self.size = size
@@ -114,6 +117,7 @@ class RoundUI:
         self.circular = circular
         self.show_captions = show_captions
         self.on_key = on_key
+        self.on_overlay = on_overlay
         self.state = UIState(persona=persona)
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -180,6 +184,19 @@ class RoundUI:
                     self.on_key(pygame.key.name(event.key))
                 elif event.type == pygame.MOUSEBUTTONUP:
                     x, y = event.pos
+                    extra = self.state.extra or {}
+                    reminder = extra.get("reminder")
+                    checkin = extra.get("checkin")
+                    if reminder and self.on_overlay:
+                        action = reminder_hit_test(x, y)
+                        if action:
+                            self.on_overlay("reminder", action)
+                            continue
+                    if checkin and self.on_overlay:
+                        action = checkin_hit_test(x, y, ringing=str(checkin.get("state") or "") == "ringing")
+                        if action:
+                            self.on_overlay("checkin", action)
+                            continue
                     if settings is None:
                         settings = SettingsState(persona=self.state.persona, wifi_label="desktop")
                     else:
@@ -200,18 +217,24 @@ class RoundUI:
                 )
                 draw_settings_page(pygame, canvas, fonts_ui, settings)
             else:
-                draw_grok_bot(
-                    pygame,
-                    canvas,
-                    state,
-                    t,
-                    size=self.size,
-                    show_captions=self.show_captions,
-                    show_clock=True,
-                    fonts=fonts,
-                    circular=self.circular,
-                    transparent=False,
-                )
+                extra = state.extra or {}
+                if extra.get("reminder"):
+                    draw_reminder_card(pygame, canvas, extra["reminder"], size=self.size)
+                elif extra.get("checkin"):
+                    draw_checkin_overlay(pygame, canvas, extra["checkin"], size=self.size)
+                else:
+                    draw_grok_bot(
+                        pygame,
+                        canvas,
+                        state,
+                        t,
+                        size=self.size,
+                        show_captions=self.show_captions,
+                        show_clock=True,
+                        fonts=fonts,
+                        circular=self.circular,
+                        transparent=False,
+                    )
             screen.fill((0, 0, 0))
             screen.blit(canvas, (0, 0))
             pygame.display.flip()

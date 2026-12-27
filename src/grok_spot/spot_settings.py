@@ -127,6 +127,13 @@ SECRET_KEYS = {
     "token",
     "secret",
     "local_key",
+    "user_key",
+    "app_token",
+    "pin",
+    "caller_token",
+    "ntfy_token",
+    "pushover_token",
+    "pushover_user",
 }
 
 

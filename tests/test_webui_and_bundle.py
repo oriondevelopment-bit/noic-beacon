@@ -20,6 +20,12 @@ def test_static_webui_is_vanilla() -> None:
     assert "id=\"brightness\"" in html
     assert "People" in html
     assert "id=\"people-list\"" in html
+    assert "id=\"ota-card\"" in html
+    assert "id=\"reminder-list\"" in html
+    assert "Find My Devices" in html
+    assert "Family Check-In" in html
+    assert "id=\"find-card\"" in html
+    assert "id=\"checkin-card\"" in html
     assert "webpack" not in html
     assert is_ui_path("/")
     assert is_ui_path("/ui/app.js")

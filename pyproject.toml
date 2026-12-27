@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "grok-spot"
-version = "0.3.0"
+version = "0.4.0"
 description = "NOIC Beacon by NOIC-Survival LLC: open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot (VN94DQ) hardware; connects to xAI's Grok Voice API using your own API key"
 readme = "README.md"
 license = { text = "MIT" }
@@ -41,13 +41,15 @@ wake = ["openwakeword>=0.6"]
 iot = ["paho-mqtt>=2.0", "tinytuya>=1.13"]
 companion = ["zeroconf>=0.132"]
 pqe = ["cryptography>=42"]
+ota = ["cryptography>=42"]
 dev = [
   "pytest>=8.0",
   "pytest-asyncio>=0.23",
   "pygame>=2.5",
   "pillow>=10",
+  "cryptography>=42",
 ]
-all = ["grok-spot[ui,wake,dev,iot,companion,pqe]"]
+all = ["grok-spot[ui,wake,dev,iot,companion,pqe,ota]"]
 
 [project.scripts]
 grok-spot = "grok_spot.cli:main"
