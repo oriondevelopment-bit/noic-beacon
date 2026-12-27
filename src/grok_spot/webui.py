@@ -36,6 +36,7 @@ class WebUIContext:
     drop_in: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     get_tv: Callable[[], dict[str, Any]] | None = None
     handle_tv: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
+    handle_smarthome: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
     people_dispatch: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
 
 
@@ -160,6 +161,16 @@ def handle_api(
             extra = ctx.extra() if ctx.extra else {}
             return 200, extra.get("tv") or {"enabled": False, "token_present": False}
         return 501, {"ok": False, "error": "TV remote is not wired"}
+    if route == "/api/smarthome" or route.startswith("/api/smarthome/"):
+        if ctx.handle_smarthome:
+            try:
+                return 200, ctx.handle_smarthome(method, route, body)
+            except Exception as exc:  # noqa: BLE001
+                return 200, {"ok": False, "error": str(exc)}
+        extra = ctx.extra() if ctx.extra else {}
+        if route in {"/api/smarthome", "/api/smarthome/status"} and method == "GET":
+            return 200, extra.get("smart_home") or {"lights": {"count": 0, "lights": []}, "thermostat": {"enabled": False}}
+        return 501, {"ok": False, "error": "smart home is not wired"}
     if route == "/api/people" or route.startswith("/api/people/"):
         if not ctx.people_dispatch:
             return 501, {"ok": False, "error": "people folders are not wired"}

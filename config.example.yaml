@@ -106,6 +106,34 @@ smarthome:
     # Direct commissioning is not implemented in this repo.
     enabled: auto
 
+smart_home:
+  # Local Starlink / home Wi-Fi control. No hub. Never commit real IPs or Tuya keys.
+  lights: []
+  # Example SmartLife / Tuya Wi-Fi bulb (placeholders only):
+  # - id: living-room
+  #   name: Living Room Light
+  #   room: Living Room
+  #   ip: 192.168.1.50
+  #   device_id: ""
+  #   local_key: ""
+  #   version: "3.3"
+  #   supports_color: true
+  #   supports_temp: true
+  thermostat:
+    # Matter cluster 0x0201 over python-matter-server (or optional chip-tool).
+    # Pair a Nest Thermostat-1.4 with the 11-digit code from Google Home →
+    # Device settings → Linked Matter apps & services. No Google SDM fee.
+    enabled: false
+    name: Thermostat
+    backend: matter_server          # matter_server | chip_tool
+    matter_server_url: ws://127.0.0.1:5580/ws
+    node_id: null
+    endpoint_id: 1
+    unit: F
+    min_temp_f: 50
+    max_temp_f: 85
+    chip_tool: ""
+
 mesh:
   # NOIC Mesh Node / Repeater. See docs/OFFLINE_MESH.md — no proprietary protocol here.
   enabled: false

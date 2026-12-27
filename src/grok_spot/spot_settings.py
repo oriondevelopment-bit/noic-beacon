@@ -66,7 +66,8 @@ MORE_HITS = {
     "usage": (66, 262, 166, 316),
     "display": (176, 262, 248, 316),
     "tv": (250, 262, 312, 316),
-    "companion": (314, 262, 414, 316),
+    "home": (314, 262, 360, 316),
+    "companion": (362, 262, 414, 316),
     "memory": (48, 336, 168, 398),
     "firewall": (312, 336, 432, 398),
     "back": (0, 336, 479, 479),
@@ -86,6 +87,18 @@ TV_HITS = {
     "vol_up": (314, 186, 412, 240),
     "play_pause": (68, 254, 232, 308),
     "home": (248, 254, 414, 308),
+    "back": (0, 336, 479, 479),
+}
+
+# More → HOME (SmartLife lights + Matter thermostat). Compact 480×480.
+HOME_HITS = {
+    "lights": (68, 118, 412, 172),
+    "temp_down": (68, 186, 166, 240),
+    "temp_up": (314, 186, 412, 240),
+    "heat": (68, 254, 154, 308),
+    "cool": (158, 254, 236, 308),
+    "auto": (240, 254, 318, 308),
+    "off": (322, 254, 412, 308),
     "back": (0, 336, 479, 479),
 }
 
@@ -112,6 +125,7 @@ SECRET_KEYS = {
     "password",
     "token",
     "secret",
+    "local_key",
 }
 
 
@@ -127,6 +141,7 @@ def hit_test(page: str, x: int, y: int) -> str | None:
         "more": MORE_HITS,
         "display": DISPLAY_HITS,
         "tv": TV_HITS,
+        "home": HOME_HITS,
         "usage": USAGE_HITS,
         "memory": MEMORY_HITS,
         "firewall": FIREWALL_HITS,
@@ -207,6 +222,10 @@ class SettingsState:
     memory_lines: list[str] = field(default_factory=list)
     wifi_label: str = "offline"
     tv_label: str = "Not configured"
+    home_label: str = "Not configured"
+    home_lights_on: bool | None = None
+    home_target_f: float = 72.0
+    home_mode: str = "off"
     dirty: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -233,16 +252,17 @@ class SettingsState:
         return was_dirty
 
 
-def _strip_secrets(data: dict[str, Any]) -> dict[str, Any]:
-    cleaned: dict[str, Any] = {}
-    for key, value in data.items():
-        if str(key).lower() in SECRET_KEYS:
-            continue
-        if isinstance(value, dict):
+def _strip_secrets(data: Any) -> Any:
+    if isinstance(data, dict):
+        cleaned: dict[str, Any] = {}
+        for key, value in data.items():
+            if str(key).lower() in SECRET_KEYS:
+                continue
             cleaned[key] = _strip_secrets(value)
-        else:
-            cleaned[key] = value
-    return cleaned
+        return cleaned
+    if isinstance(data, list):
+        return [_strip_secrets(item) for item in data]
+    return data
 
 
 def persist_settings(
@@ -262,8 +282,9 @@ def persist_settings(
 ) -> dict[str, Any]:
     """Merge Settings into YAML. Never writes API keys, tokens, or Wi-Fi passwords.
 
-    The Samsung TV LAN pairing token in ``tv.token`` is a local-only credential
-    that must survive brightness/persona saves; export_bundle still strips it.
+    The Samsung TV LAN pairing token in ``tv.token`` and Tuya ``local_key``
+    values under ``smart_home.lights`` are local-only credentials that must
+    survive brightness/persona saves; export_bundle still strips them.
     """
     config_path = Path(path)
     data: dict[str, Any] = {}
@@ -275,9 +296,26 @@ def persist_settings(
     tv_section = data.get("tv")
     if isinstance(tv_section, dict) and "token" in tv_section:
         tv_token = tv_section.get("token")
-    data = _strip_secrets(data)
+    saved_local_keys: dict[str, str] = {}
+    smart_section = data.get("smart_home")
+    if isinstance(smart_section, dict):
+        for item in smart_section.get("lights") or []:
+            if isinstance(item, dict) and item.get("local_key"):
+                ident = str(item.get("id") or item.get("device_id") or item.get("name") or "")
+                if ident:
+                    saved_local_keys[ident] = str(item["local_key"])
+    stripped = _strip_secrets(data)
+    data = stripped if isinstance(stripped, dict) else {}
     if tv_token is not None:
         data.setdefault("tv", {})["token"] = tv_token
+    if saved_local_keys:
+        lights = data.setdefault("smart_home", {}).get("lights") or []
+        for item in lights:
+            if not isinstance(item, dict):
+                continue
+            ident = str(item.get("id") or item.get("device_id") or item.get("name") or "")
+            if ident in saved_local_keys:
+                item["local_key"] = saved_local_keys[ident]
     if voice is not None:
         data.setdefault("voice", {})["name"] = voice
         data.setdefault("persona", {})["voice"] = voice
@@ -430,6 +468,9 @@ def apply_action(state: SettingsState, action: str | None) -> str | None:
         if action == "tv":
             state.page = "tv"
             return "TV remote"
+        if action == "home":
+            state.page = "home"
+            return "Smart home"
         if action == "memory":
             state.page = "memory"
             return "Memory"
@@ -461,6 +502,28 @@ def apply_action(state: SettingsState, action: str | None) -> str | None:
             "home": "TV home",
         }
         return labels.get(action)
+    if state.page == "home":
+        if action == "back":
+            state.page = "more"
+            return "IoT & Survival"
+        if action == "lights":
+            if state.home_lights_on is None:
+                state.home_lights_on = True
+            else:
+                state.home_lights_on = not state.home_lights_on
+            return "Lights on" if state.home_lights_on else "Lights off"
+        if action == "temp_down":
+            state.home_target_f = max(50.0, float(state.home_target_f) - 1.0)
+            return f"Set to {int(state.home_target_f)}°"
+        if action == "temp_up":
+            state.home_target_f = min(85.0, float(state.home_target_f) + 1.0)
+            return f"Set to {int(state.home_target_f)}°"
+        modes = {"heat": "heat", "cool": "cool", "auto": "heat_cool", "off": "off"}
+        if action in modes:
+            state.home_mode = modes[action]
+            labels = {"heat": "Heat", "cool": "Cool", "heat_cool": "Auto", "off": "Off"}
+            return f"Thermostat {labels.get(state.home_mode, state.home_mode)}"
+        return None
     return None
 
 

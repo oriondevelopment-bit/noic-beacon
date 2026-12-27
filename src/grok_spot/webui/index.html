@@ -116,6 +116,64 @@
     </div>
   </section>
 
+  <section class="card" id="smarthome-card">
+    <h2>Smart Home</h2>
+    <p class="muted">SmartLife / Tuya lights and a Matter thermostat on this Wi-Fi. LOCAL ONLY — no hub, no Google SDM fee.</p>
+    <div class="row">
+      <span class="k">Lights</span>
+      <span id="sh-lights-state" class="v">none configured</span>
+    </div>
+    <ul id="sh-lights" class="peers"></ul>
+    <div class="actions sh-add">
+      <input id="sh-light-name" type="text" placeholder="Living Room Light" autocomplete="off">
+      <input id="sh-light-room" type="text" placeholder="Room" autocomplete="off">
+    </div>
+    <div class="actions sh-add">
+      <input id="sh-light-ip" type="text" inputmode="decimal" placeholder="192.168.x.x" autocomplete="off">
+      <input id="sh-light-device" type="text" placeholder="Tuya device id" autocomplete="off">
+    </div>
+    <label>Local key (stays on this device)
+      <input id="sh-light-key" type="password" autocomplete="off" placeholder="from tinytuya wizard">
+    </label>
+    <div class="actions">
+      <button type="button" id="sh-light-add" class="primary">Add SmartLife Light</button>
+      <button type="button" id="sh-light-scan">Scan LAN</button>
+    </div>
+    <pre id="sh-scan-out" class="muted"></pre>
+
+    <h3>Thermostat</h3>
+    <div class="row">
+      <span class="k">Now</span>
+      <span id="sh-therm-current" class="v">—</span>
+    </div>
+    <div class="row">
+      <span class="k">Target</span>
+      <span id="sh-therm-target" class="v">—</span>
+    </div>
+    <div class="row">
+      <span class="k">Mode</span>
+      <span id="sh-therm-mode" class="v">—</span>
+    </div>
+    <div class="toggles tv-power">
+      <button type="button" id="sh-temp-down">−</button>
+      <button type="button" id="sh-temp-up">+</button>
+    </div>
+    <div class="toggles">
+      <button type="button" id="sh-mode-heat" class="toggle">Heat</button>
+      <button type="button" id="sh-mode-cool" class="toggle">Cool</button>
+      <button type="button" id="sh-mode-auto" class="toggle">Auto</button>
+      <button type="button" id="sh-mode-off" class="toggle">Off</button>
+    </div>
+    <label>Matter pairing code
+      <input id="sh-pair-code" type="text" inputmode="numeric" autocomplete="off" placeholder="11-digit Google Home code">
+    </label>
+    <div class="actions">
+      <button type="button" id="sh-therm-pair" class="primary">Pair Matter</button>
+      <button type="button" id="sh-therm-refresh">Refresh</button>
+    </div>
+    <p id="sh-therm-msg" class="muted"></p>
+  </section>
+
   <section class="card">
     <h2>Home & mesh</h2>
     <div class="toggles">

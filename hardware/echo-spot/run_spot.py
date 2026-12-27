@@ -482,6 +482,65 @@ class SpotControls:
         logger.info("Language -> %s", self.settings.language)
         self._apply_session_change()
 
+    def _home_tap(self, action: str) -> None:
+        """Fire a local smart-home command off the audio/framebuffer threads."""
+        home = getattr(self.daemon, "local_home", None)
+        if home is None:
+            self.ui.update(caption="Smart home not available")
+            return
+        caption = apply_action(self.settings, action)
+        self.audio.play_tone([(659.25, 0.04)], amp=0.12)
+        self.ui.update(caption=caption or "Home")
+
+        def run() -> None:
+            try:
+                if action == "lights":
+                    result = home.control_lights("toggle", "all")
+                elif action == "temp_down":
+                    result = home.control_thermostat(
+                        "set_temp",
+                        temperature=self.settings.home_target_f,
+                        unit="F",
+                    )
+                elif action == "temp_up":
+                    result = home.control_thermostat(
+                        "set_temp",
+                        temperature=self.settings.home_target_f,
+                        unit="F",
+                    )
+                elif action in {"heat", "cool", "auto", "off"}:
+                    mode = "heat_cool" if action == "auto" else action
+                    result = home.control_thermostat("set_mode", mode=mode)
+                else:
+                    return
+                if isinstance(result, dict) and result.get("ok") is False:
+                    self.ui.update(caption=str(result.get("error") or "Home error")[:48])
+                elif isinstance(result, dict) and result.get("message"):
+                    self.ui.update(caption=str(result["message"])[:48])
+                self._refresh_home_labels()
+            except Exception as exc:  # noqa: BLE001
+                self.ui.update(caption=str(exc)[:48])
+
+        threading.Thread(target=run, name="home-tap", daemon=True).start()
+
+    def _refresh_home_labels(self) -> None:
+        home = getattr(self.daemon, "local_home", None)
+        if home is None:
+            return
+        lights = home.lights.get_status("all")
+        reports = lights.get("lights") if isinstance(lights, dict) else []
+        if reports:
+            self.settings.home_lights_on = any(item.get("on") for item in reports)
+        therm = home.thermostat.get_status()
+        if isinstance(therm, dict) and therm.get("ok"):
+            target = therm.get("target")
+            if target is not None:
+                unit = str(therm.get("unit") or "F")
+                self.settings.home_target_f = float(target) if unit == "F" else (float(target) * 9 / 5 + 32)
+            if therm.get("mode"):
+                self.settings.home_mode = str(therm["mode"])
+            self.settings.home_label = str(therm.get("message") or self.settings.home_label)[:36]
+
     def _tv_tap(self, action: str) -> None:
         """Fire a TV remote command off the audio/framebuffer threads."""
         tv = getattr(self.daemon, "tv", None)
@@ -587,7 +646,17 @@ class SpotControls:
             self._tv_tap(action)
             return
 
+        if self.settings.page == "home":
+            if action == "back":
+                self.settings.page = "more"
+                self.audio.play_tone([(392.0, 0.035)], amp=0.10)
+                return
+            self._home_tap(action)
+            return
+
         caption = apply_action(self.settings, action)
+        if action == "home":
+            self._refresh_home_labels()
         if self.settings.page == "main" and action in {"back", "main"}:
             self.audio.play_tone([(392.0, 0.035)], amp=0.10)
             return
