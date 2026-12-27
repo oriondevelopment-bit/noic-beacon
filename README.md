@@ -242,6 +242,10 @@ On the Spot, tap the face to open Settings (volume, mute, persona, Grok voice, l
 
 Home Assistant REST is unchanged (`HA_URL` + `HA_TOKEN`). Unified tools `smarthome_list` / `smarthome_get` / `smarthome_set` cover lights, plugs, thermostats, locks, and sensors, plus optional MQTT (`pip install 'grok-spot[iot]'`) and Matter devices already joined to HA. See [`docs/SMART_HOME.md`](docs/SMART_HOME.md).
 
+## Samsung TV remote (local LAN)
+
+2018+ Samsung Tizen TVs on the same Wi-Fi: SSDP discovery, one-time Allow pairing, Wake-on-LAN, volume/nav/apps. Voice (`Grok`), phone UI at `:8742`, and **More → TV** on the 480×480 Spot. No hub and no commercial streaming on Beacon. See [`docs/TV_REMOTE.md`](docs/TV_REMOTE.md).
+
 ## Offline / NOIC mesh
 
 If the internet drops (or you tap **MESH ON**), grok-spot fails over to a NOIC Mesh Node / Repeater when configured, otherwise local offline TTS (piper / espeak / `say` / a tone). This repo does not invent a mesh protocol — see [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md).
@@ -320,7 +324,7 @@ The test suite covers SQLite memory, timers / reminders / todos / scheduler expi
 python scripts/dry_run_check.py
 ```
 
-More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md) · [`docs/VIDEO_SHOT_LIST.md`](docs/VIDEO_SHOT_LIST.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
+More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md) · [`docs/VIDEO_SHOT_LIST.md`](docs/VIDEO_SHOT_LIST.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/TV_REMOTE.md`](docs/TV_REMOTE.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
 
 ## Configuration reference
 

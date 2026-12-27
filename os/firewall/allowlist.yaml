@@ -24,6 +24,10 @@ local:
     - 192.168.0.0/16
     - 127.0.0.0/8
     - 169.254.0.0/16
+    # SSDP multicast (Samsung TV / LAN discovery)
+    - 239.255.255.250/32
+    # Wake-on-LAN broadcast
+    - 255.255.255.255/32
     - ::1/128
     - fc00::/7
     - fe80::/10

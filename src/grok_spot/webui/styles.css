@@ -57,6 +57,28 @@ button.toggle.off { border-color: var(--danger); color: #f0a0a6; background: #26
 .peers { list-style: none; padding: 0; margin: 0 0 0.7rem; }
 .peers li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
 .foot { text-align: center; color: var(--dim); font-size: 0.75rem; margin-top: 1.2rem; }
+input[type=text] {
+  width: 100%; margin-top: 0.28rem; background: #0b1016; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.55rem 0.65rem; font: inherit;
+}
+.dpad {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-areas:
+    ". up ."
+    "left ok right"
+    ". down .";
+  gap: 0.4rem;
+  max-width: 16rem;
+  margin: 0.75rem auto;
+}
+.dpad-up { grid-area: up; }
+.dpad-left { grid-area: left; }
+.dpad-ok { grid-area: ok; }
+.dpad-right { grid-area: right; }
+.dpad-down { grid-area: down; }
+.tv-apps { grid-template-columns: 1fr 1fr 1fr; }
+.tv-power { margin-top: 0.55rem; }
 code { color: var(--cyan); }
 @media (min-width: 720px) {
   body { padding-top: 1.5rem; }

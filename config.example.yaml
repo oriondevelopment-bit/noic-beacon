@@ -79,6 +79,19 @@ home_assistant:
   enabled: auto
   timeout_seconds: 8
 
+tv:
+  # Samsung Tizen Smart TV (2018+) over local Wi-Fi. Safe-off until paired.
+  # 100% LAN — no hub, no cloud, no commercial streaming on Beacon.
+  # Pairing token is filled locally after you tap Allow on the TV. Never commit it.
+  enabled: false
+  ip: ""
+  mac: ""
+  port: 8002
+  use_tls: true
+  token: ""
+  name: NOIC Beacon
+  tv_playa_url: ""          # optional local TV Playa REST (Watch Memory); leave empty
+
 smarthome:
   # Master toggle (Settings → IoT). HA / MQTT / Matter-via-HA / LAN.
   enabled: true

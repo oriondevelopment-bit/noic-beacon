@@ -68,6 +68,16 @@ DEFAULTS: dict[str, Any] = {
         "mqtt": {"enabled": False, "host": None, "port": 1883, "topic_prefix": "grok-spot"},
         "matter": {"enabled": "auto"},
     },
+    "tv": {
+        "enabled": False,
+        "ip": "",
+        "mac": "",
+        "port": 8002,
+        "use_tls": True,
+        "token": "",
+        "name": "NOIC Beacon",
+        "tv_playa_url": "",
+    },
     "mesh": {
         "enabled": False,
         "auto_failover": True,
@@ -294,6 +304,10 @@ class AppConfig:
     @property
     def smarthome_enabled(self) -> bool:
         return bool(self.section("smarthome").get("enabled", True))
+
+    @property
+    def tv_enabled(self) -> bool:
+        return bool(self.section("tv").get("enabled", False))
 
     @property
     def wake_mode(self) -> str:

@@ -482,6 +482,47 @@ class SpotControls:
         logger.info("Language -> %s", self.settings.language)
         self._apply_session_change()
 
+    def _tv_tap(self, action: str) -> None:
+        """Fire a TV remote command off the audio/framebuffer threads."""
+        tv = getattr(self.daemon, "tv", None)
+        if tv is None:
+            self.ui.update(caption="TV not available")
+            return
+        mapping = {
+            "power": ("power", ("toggle",)),
+            "vol_down": ("send_key", ("KEY_VOLDOWN",)),
+            "mute": ("send_key", ("KEY_MUTE",)),
+            "vol_up": ("send_key", ("KEY_VOLUP",)),
+            "play_pause": ("send_key", ("KEY_PLAYPAUSE",)),
+            "home": ("send_key", ("KEY_HOME",)),
+        }
+        spec = mapping.get(action)
+        if not spec:
+            return
+        method_name, args = spec
+        self.audio.play_tone([(659.25, 0.04)], amp=0.12)
+        labels = {
+            "power": "TV power",
+            "vol_down": "TV vol −",
+            "mute": "TV mute",
+            "vol_up": "TV vol +",
+            "play_pause": "TV play/pause",
+            "home": "TV home",
+        }
+        self.ui.update(caption=labels.get(action, "TV"))
+
+        def run() -> None:
+            try:
+                fn = getattr(tv, method_name)
+                result = fn(*args)
+                if isinstance(result, dict) and result.get("ok") is False:
+                    self.ui.update(caption=str(result.get("error") or "TV error")[:48])
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("TV tap failed: %s", exc)
+                self.ui.update(caption="TV unreachable")
+
+        threading.Thread(target=run, name="spot-tv-key", daemon=True).start()
+
     def handle_tap(self, x: int, y: int) -> None:
         now = time.monotonic()
         if not self.settings_open:
@@ -536,6 +577,14 @@ class SpotControls:
             elif action == "back":
                 self.settings.page = "more"
                 self.audio.play_tone([(392.0, 0.035)], amp=0.10)
+            return
+
+        if self.settings.page == "tv":
+            if action == "back":
+                self.settings.page = "more"
+                self.audio.play_tone([(392.0, 0.035)], amp=0.10)
+                return
+            self._tv_tap(action)
             return
 
         caption = apply_action(self.settings, action)
@@ -686,6 +735,18 @@ class FramebufferUI:
 
             ctrl.settings.memory_lines = viewer_lines(ctrl.daemon.memory)
             ctrl.settings.privacy_badge = ctrl.daemon._privacy_badge()
+        except Exception:
+            pass
+        try:
+            tv = getattr(ctrl.daemon, "tv", None)
+            if tv is not None:
+                snap = tv.summary()
+                name = snap.get("device_name") or "Samsung TV"
+                if snap.get("ip"):
+                    pair = "paired" if snap.get("token_present") else "pair in phone UI"
+                    ctrl.settings.tv_label = f"{name}  •  {pair}"
+                else:
+                    ctrl.settings.tv_label = "Not configured  •  local LAN"
         except Exception:
             pass
         draw_settings_page(pygame, surf, fonts_ui, ctrl.settings, usage=usage)

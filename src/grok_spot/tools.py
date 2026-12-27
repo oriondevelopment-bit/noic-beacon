@@ -10,6 +10,7 @@ from grok_spot.memory import MemoryStore
 from grok_spot.people import CATEGORIES, PeopleStore
 from grok_spot.smarthome import SmartHomeController
 from grok_spot.tasks import TaskEngine
+from grok_spot.tv_remote import SamsungTVRemote
 
 ToolHandler = Callable[[dict[str, Any]], Any]
 
@@ -37,6 +38,7 @@ class ToolRegistry:
         tasks: TaskEngine,
         ha: HomeAssistantClient | None = None,
         smarthome: SmartHomeController | None = None,
+        tv: SamsungTVRemote | None = None,
         *,
         enable_web_search: bool = True,
         enable_x_search: bool = False,
@@ -47,6 +49,7 @@ class ToolRegistry:
         self.tasks = tasks
         self.ha = ha
         self.smarthome = smarthome
+        self.tv = tv
         self.people = people
         self.speaker_id = speaker_id
         self.enable_web_search = enable_web_search
@@ -125,10 +128,32 @@ class ToolRegistry:
                     ),
                 }
             )
+        if self.tv is not None:
+            self._handlers.update(
+                {
+                    "tv_power": lambda args: self.tv.power(str(args.get("action") or "toggle")),
+                    "tv_volume": lambda args: self.tv.volume(
+                        str(args.get("action") or "up"),
+                        steps=int(args.get("steps") or 1),
+                    ),
+                    "tv_remote": lambda args: self.tv.send_key(
+                        str(args.get("command") or args.get("key") or ""),
+                        count=int(args.get("count") or 1),
+                    ),
+                    "tv_launch_app": lambda args: self.tv.launch_app(str(args.get("app") or "")),
+                    "tv_discover": lambda args: self.tv.discover(),
+                    "tv_playa_query": lambda args: self.tv.playa_query(
+                        str(args.get("query") or ""),
+                        action=str(args.get("action") or "watch_memory"),
+                    ),
+                }
+            )
 
     @property
     def names(self) -> list[str]:
         names = list(self._handlers)
+        if self.tv is not None and not self.tv.config.playa_configured:
+            names = [name for name in names if name != "tv_playa_query"]
         if self.enable_web_search:
             names.append("web_search")
         if self.enable_x_search:
@@ -361,6 +386,78 @@ class ToolRegistry:
                     ),
                 ]
             )
+        if self.tv is not None:
+            schemas.extend(
+                [
+                    function_tool(
+                        "tv_power",
+                        "Turn the Samsung TV on (Wake-on-LAN), off, or toggle power over the local LAN.",
+                        _schema(
+                            {
+                                "action": {
+                                    "type": "string",
+                                    "description": "on, off, or toggle",
+                                }
+                            },
+                            ["action"],
+                        ),
+                    ),
+                    function_tool(
+                        "tv_volume",
+                        "Change Samsung TV volume or mute. Use steps for 'turn it up 5'.",
+                        _schema(
+                            {
+                                "action": {
+                                    "type": "string",
+                                    "description": "up, down, or mute",
+                                },
+                                "steps": {
+                                    "type": "integer",
+                                    "description": "Repeat count for up/down (default 1)",
+                                },
+                            },
+                            ["action"],
+                        ),
+                    ),
+                    function_tool(
+                        "tv_remote",
+                        "Send a Samsung TV remote key: play, pause, stop, home, back, source/input, up/down/left/right, enter, menu, exit, channel up/down, rewind, ff.",
+                        _schema(
+                            {
+                                "command": {"type": "string", "description": "Friendly name or KEY_* code"},
+                                "count": {"type": "integer"},
+                            },
+                            ["command"],
+                        ),
+                    ),
+                    function_tool(
+                        "tv_launch_app",
+                        "Open an app on the Samsung TV (YouTube, Netflix, Prime Video, Apple TV, Hulu, Disney+, Plex, Spotify). Not for commercial streaming on this device.",
+                        _schema({"app": {"type": "string"}}, ["app"]),
+                    ),
+                    function_tool(
+                        "tv_discover",
+                        "Find Samsung Smart TVs on the local Wi-Fi (SSDP) and report IP, name, and model so they can be paired.",
+                        _schema({}),
+                    ),
+                ]
+            )
+            if self.tv.config.playa_configured:
+                schemas.append(
+                    function_tool(
+                        "tv_playa_query",
+                        "Query the local TV Playa REST backend (Watch Memory, profiles, Anti-Flip Rescue). Local only — do not use Grok for video.",
+                        _schema(
+                            {
+                                "query": {"type": "string"},
+                                "action": {
+                                    "type": "string",
+                                    "description": "watch_memory, profiles, or anti_flip",
+                                },
+                            }
+                        ),
+                    )
+                )
         return schemas
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:

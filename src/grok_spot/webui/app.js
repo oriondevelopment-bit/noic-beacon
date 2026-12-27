@@ -72,6 +72,7 @@ function applyStatus(snap) {
   setToggle($("firewall"), fw.enabled !== false && localOnly, "Local only", "Cloud on");
   const inter = snap.intercom || {};
   setToggle($("intercom"), inter.enabled !== false, "Intercom on", "Intercom off");
+  applyTv(snap.tv || {});
   const usage = snap.usage || {};
   const remain = usage.remaining_minutes;
   $("usage-label").textContent = remain == null ? "—" : `${Math.round(remain)} min left`;
@@ -80,6 +81,21 @@ function applyStatus(snap) {
   const active = snap.active_speaker || {};
   $("active-speaker").textContent = active.display_name || active.slug || "nobody yet";
   if (snap.people_count != null) $("people-count").textContent = String(snap.people_count);
+}
+
+function applyTv(tv) {
+  const name = tv.device_name || tv.name || "Samsung TV";
+  const ip = tv.ip || "";
+  const bits = [];
+  if (tv.enabled) bits.push("on");
+  else bits.push("off");
+  if (ip) bits.push(ip);
+  if (tv.reachable === true) bits.push("awake");
+  else if (tv.reachable === false && ip) bits.push("sleeping");
+  $("tv-state").textContent = ip ? `${name} · ${bits.join(" · ")}` : "not configured";
+  $("tv-pair").textContent = tv.token_present ? "paired" : (tv.use_tls === false ? "no token needed" : "not paired");
+  if (document.activeElement !== $("tv-ip")) $("tv-ip").value = ip;
+  if (document.activeElement !== $("tv-mac")) $("tv-mac").value = tv.mac || "";
 }
 
 function renderPeers(inter) {
@@ -240,6 +256,51 @@ function bind() {
   $("drop-in").addEventListener("click", async () => {
     await sendJSON("/api/intercom", { type: "invite" });
     await refresh();
+  });
+  $("tv-discover").addEventListener("click", async () => {
+    $("tv-discover-out").textContent = "Scanning LAN…";
+    const data = await sendJSON("/api/tv/discover", {});
+    const tvs = data.tvs || [];
+    $("tv-discover-out").textContent = tvs.length
+      ? tvs.map((t) => `${t.name || "Samsung"} · ${t.ip} · ${t.model || ""}`).join("\n")
+      : (data.error || "No Samsung TVs found");
+    if (tvs[0]) {
+      if (!$("tv-ip").value) $("tv-ip").value = tvs[0].ip || "";
+      if (!$("tv-mac").value) $("tv-mac").value = tvs[0].mac || "";
+    }
+    await refresh();
+  });
+  $("tv-save").addEventListener("click", async () => {
+    await sendJSON("/api/tv/config", {
+      ip: $("tv-ip").value,
+      mac: $("tv-mac").value,
+      enabled: true,
+    });
+    await refresh();
+  });
+  $("tv-pair-btn").addEventListener("click", async () => {
+    $("tv-discover-out").textContent = "Look at the TV and tap Allow…";
+    const data = await sendJSON("/api/tv/pair", {});
+    $("tv-discover-out").textContent = data.ok ? (data.message || "Paired.") : (data.error || "pair failed");
+    await refresh();
+  });
+  $("tv-on").addEventListener("click", () => sendJSON("/api/tv/power", { action: "on" }));
+  $("tv-off").addEventListener("click", () => sendJSON("/api/tv/power", { action: "off" }));
+  $("tv-voldown").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_VOLDOWN" }));
+  $("tv-mute").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_MUTE" }));
+  $("tv-volup").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_VOLUP" }));
+  $("tv-play").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_PLAY" }));
+  $("tv-pause").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_PAUSE" }));
+  $("tv-up").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_UP" }));
+  $("tv-down").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_DOWN" }));
+  $("tv-left").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_LEFT" }));
+  $("tv-right").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_RIGHT" }));
+  $("tv-enter").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_ENTER" }));
+  $("tv-home").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_HOME" }));
+  $("tv-back").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_RETURN" }));
+  $("tv-source").addEventListener("click", () => sendJSON("/api/tv/key", { key: "KEY_SOURCE" }));
+  document.querySelectorAll("[data-tv-app]").forEach((btn) => {
+    btn.addEventListener("click", () => sendJSON("/api/tv/app", { app: btn.getAttribute("data-tv-app") }));
   });
   $("person-add").addEventListener("click", async () => {
     const name = $("person-name").value.trim();

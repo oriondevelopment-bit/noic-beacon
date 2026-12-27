@@ -164,6 +164,7 @@ def _write_config(path: Path, answers: InstallAnswers) -> None:
         "hardware": {"echo_spot": True},
         "wake": {"backend": "always_on"},
         "smarthome": {"enabled": True, "lan_discovery": True},
+        "tv": {"enabled": False, "ip": "", "mac": "", "port": 8002, "use_tls": True, "token": "", "name": "NOIC Beacon", "tv_playa_url": ""},
         "mesh": {"enabled": False, "auto_failover": True, "provider": "external"},
         "offline": {"auto_failover": True, "tts_backend": "auto"},
         "companion": {"enabled": True, "port": 8742, "mdns": True},

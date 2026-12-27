@@ -64,7 +64,8 @@ MORE_HITS = {
     "voice_m": (176, 196, 304, 250),
     "voice_n": (314, 196, 414, 250),
     "usage": (66, 262, 166, 316),
-    "display": (176, 262, 304, 316),
+    "display": (176, 262, 248, 316),
+    "tv": (250, 262, 312, 316),
     "companion": (314, 262, 414, 316),
     "memory": (48, 336, 168, 398),
     "firewall": (312, 336, 432, 398),
@@ -74,6 +75,17 @@ MORE_HITS = {
 DISPLAY_HITS = {
     "bright_down": (68, 128, 166, 184),
     "bright_up": (314, 128, 412, 184),
+    "back": (0, 336, 479, 479),
+}
+
+# More → TV remote. Display hitbox stays left of x=248 so (240, 280) is still SCREEN.
+TV_HITS = {
+    "power": (88, 118, 392, 172),
+    "vol_down": (68, 186, 166, 240),
+    "mute": (176, 186, 304, 240),
+    "vol_up": (314, 186, 412, 240),
+    "play_pause": (68, 254, 232, 308),
+    "home": (248, 254, 414, 308),
     "back": (0, 336, 479, 479),
 }
 
@@ -114,6 +126,7 @@ def hit_test(page: str, x: int, y: int) -> str | None:
         "main": MAIN_HITS,
         "more": MORE_HITS,
         "display": DISPLAY_HITS,
+        "tv": TV_HITS,
         "usage": USAGE_HITS,
         "memory": MEMORY_HITS,
         "firewall": FIREWALL_HITS,
@@ -193,6 +206,7 @@ class SettingsState:
     privacy_badge: str | None = None
     memory_lines: list[str] = field(default_factory=list)
     wifi_label: str = "offline"
+    tv_label: str = "Not configured"
     dirty: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -246,14 +260,24 @@ def persist_settings(
     brightness: int | None = None,
     extra_spot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Merge Settings into YAML. Never writes API keys, tokens, or Wi-Fi passwords."""
+    """Merge Settings into YAML. Never writes API keys, tokens, or Wi-Fi passwords.
+
+    The Samsung TV LAN pairing token in ``tv.token`` is a local-only credential
+    that must survive brightness/persona saves; export_bundle still strips it.
+    """
     config_path = Path(path)
     data: dict[str, Any] = {}
     if config_path.is_file():
         loaded = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
         if isinstance(loaded, dict):
             data = loaded
+    tv_token = None
+    tv_section = data.get("tv")
+    if isinstance(tv_section, dict) and "token" in tv_section:
+        tv_token = tv_section.get("token")
     data = _strip_secrets(data)
+    if tv_token is not None:
+        data.setdefault("tv", {})["token"] = tv_token
     if voice is not None:
         data.setdefault("voice", {})["name"] = voice
         data.setdefault("persona", {})["voice"] = voice
@@ -403,6 +427,9 @@ def apply_action(state: SettingsState, action: str | None) -> str | None:
         if action == "display":
             state.page = "display"
             return f"Brightness {state.brightness_pct}%"
+        if action == "tv":
+            state.page = "tv"
+            return "TV remote"
         if action == "memory":
             state.page = "memory"
             return "Memory"
@@ -421,6 +448,19 @@ def apply_action(state: SettingsState, action: str | None) -> str | None:
             state.brightness = clamp_brightness(state.brightness + BRIGHTNESS_STEP)
             return f"Brightness {state.brightness_pct}%"
         return None
+    if state.page == "tv":
+        if action == "back":
+            state.page = "more"
+            return "IoT & Survival"
+        labels = {
+            "power": "TV power",
+            "vol_down": "TV volume down",
+            "mute": "TV mute",
+            "vol_up": "TV volume up",
+            "play_pause": "TV play/pause",
+            "home": "TV home",
+        }
+        return labels.get(action)
     return None
 
 
