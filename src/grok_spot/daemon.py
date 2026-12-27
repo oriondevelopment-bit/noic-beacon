@@ -36,6 +36,7 @@ from grok_spot.smarthome import SmartHomeController
 from grok_spot.spot_settings import persist_settings
 from grok_spot.tasks import TaskEngine, TaskScheduler
 from grok_spot.tools import ToolRegistry
+from grok_spot.tv_remote import SamsungTVRemote, tv_config_from_mapping
 from grok_spot.ui import HeadlessUI, RoundUI
 from grok_spot.usage import UsageTracker
 from grok_spot.wake import KeyboardWakeDetector, build_wake_detector
@@ -82,12 +83,17 @@ class GrokSpotDaemon:
             matter_via_ha=True,
             enabled=config.smarthome_enabled,
         )
+        self.tv = SamsungTVRemote(
+            tv_config_from_mapping(config.section("tv")),
+            config_path=config.config_path,
+        )
         tools_cfg = config.section("tools")
         self.tools = ToolRegistry(
             self.memory,
             self.tasks,
             ha,
             smarthome=self.smarthome,
+            tv=self.tv,
             enable_web_search=bool(tools_cfg.get("web_search", True)),
             enable_x_search=bool(tools_cfg.get("x_search", False)),
         )
@@ -291,6 +297,15 @@ class GrokSpotDaemon:
             extras.append(f"Always reply in {self.language}.")
         if not self.smarthome.enabled:
             extras.append("Smart home control is turned off in Settings.")
+        if self.tv.config.enabled and self.tv.config.configured:
+            extras.append(
+                "A Samsung Smart TV is available on the local LAN. Use tv_power, tv_volume, "
+                "tv_remote, and tv_launch_app. Do not stream video on this device."
+            )
+        elif self.tv.config.configured:
+            extras.append("A Samsung TV is saved but the remote is disabled until enabled or paired.")
+        else:
+            extras.append("No Samsung TV is paired yet. tv_discover finds TVs on the Wi-Fi.")
         return build_system_prompt(
             self.persona,
             summary,
@@ -424,6 +439,7 @@ class GrokSpotDaemon:
             "usage": self.usage.snapshot().as_dict(),
             "offline": self.offline.status(),
             "smarthome": self.smarthome.summary(),
+            "tv": self.tv.summary(),
             "firewall": fw.as_dict(),
             "privacy_badge": fw.badge,
             "privacy_subtitle": privacy_badge_subtitle(fw.badge),
@@ -448,6 +464,8 @@ class GrokSpotDaemon:
             drop_in=lambda payload: self.intercom.handle_invite(payload).as_dict()
             if payload.get("invite_id") or payload.get("status")
             else self.intercom.invite(payload.get("to_id")).as_dict(),
+            get_tv=lambda: self.tv.status(probe=False),
+            handle_tv=self.handle_tv_api,
         )
 
     def apply_web_settings(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -492,6 +510,24 @@ class GrokSpotDaemon:
                 brightness=int(self.companion.brightness),
             )
         return {"ok": True, **self.companion.snapshot(), **self._companion_extra()}
+
+    def handle_tv_api(self, method: str, route: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Companion REST dispatcher for /api/tv/*. Never returns the pairing token."""
+        if route.endswith("/status") or route == "/api/tv":
+            return self.tv.status(probe=method == "GET")
+        if route.endswith("/discover"):
+            return self.tv.discover()
+        if route.endswith("/config"):
+            return self.tv.apply_config(body)
+        if route.endswith("/pair"):
+            return self.tv.pair()
+        if route.endswith("/power"):
+            return self.tv.power(str(body.get("action") or "toggle"))
+        if route.endswith("/key"):
+            return self.tv.send_key(str(body.get("key") or ""), count=int(body.get("count") or 1))
+        if route.endswith("/app"):
+            return self.tv.launch_app(str(body.get("app") or ""))
+        return {"ok": False, "error": f"unknown TV route {route}"}
 
     def _apply_brightness(self, value: int, *, persist: bool = True) -> int:
         """Update live backlight, companion snapshot, and optionally config.yaml."""

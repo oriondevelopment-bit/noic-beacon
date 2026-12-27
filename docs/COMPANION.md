@@ -11,7 +11,8 @@ Companion HTTP listens on **port 8742** (WebSocket on **8743**).
 - `GET  http://grok-spot.local:8742/status`
 - `GET  http://grok-spot.local:8742/health`
 - `GET  http://grok-spot.local:8742/usage`
-- `GET  http://grok-spot.local:8742/api/status` — companion + privacy badge + usage + peers
+- `GET  http://grok-spot.local:8742/api/status` — companion + privacy badge + usage + peers + `tv` summary
+- `GET/POST http://grok-spot.local:8742/api/tv/*` — Samsung LAN remote (status, discover, config, pair, power, key, app)
 - `POST http://grok-spot.local:8742/api/settings` — voice/persona/language/mute/mesh/firewall
 - `GET/PUT http://grok-spot.local:8742/api/memory` — `MEMORY.md`
 - `GET/POST http://grok-spot.local:8742/api/config/export|import` — sanitized clone bundle

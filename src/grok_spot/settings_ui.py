@@ -70,7 +70,7 @@ def draw_more(pygame, surf, fonts, state: SettingsState) -> None:
     pygame.draw.circle(surf, RING, (240, 240), 234, 3)
     t = title_f.render("IOT + SURVIVAL", True, CYAN)
     surf.blit(t, t.get_rect(center=(240, 64)))
-    sub = small_f.render("HA / MQTT / Matter  •  NOIC mesh  •  Usage", True, DIM)
+    sub = small_f.render("HA / MQTT / Matter  •  TV  •  mesh", True, DIM)
     surf.blit(sub, sub.get_rect(center=(240, 96)))
 
     ha_bg = ON_BG if state.smarthome_enabled else OFF_BG
@@ -85,7 +85,8 @@ def draw_more(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(314, 198, 96, 50), (22, 34, 52), (110, 185, 225), "NEUTRAL")
 
     _pill(pygame, surf, fonts, pygame.Rect(68, 264, 96, 50), (32, 48, 28), GOLD, "USAGE")
-    _pill(pygame, surf, fonts, pygame.Rect(176, 264, 126, 50), (22, 34, 52), (110, 185, 225), "SCREEN")
+    _pill(pygame, surf, fonts, pygame.Rect(176, 264, 70, 50), (22, 34, 52), (110, 185, 225), "SCREEN")
+    _pill(pygame, surf, fonts, pygame.Rect(252, 264, 56, 50), (22, 34, 52), (110, 185, 225), "TV")
     comp_bg = ON_BG if state.companion_enabled else OFF_BG
     _pill(
         pygame,
@@ -221,6 +222,26 @@ def draw_firewall_panel(pygame, surf, fonts, state: SettingsState) -> None:
     _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
 
 
+def draw_tv(pygame, surf, fonts, state: SettingsState) -> None:
+    """Samsung LAN remote on the round 480×480 More → TV page."""
+    title_f, btn_f, small_f = fonts
+    surf.fill((*PANEL, 255) if surf.get_flags() & pygame.SRCALPHA else PANEL)
+    pygame.draw.circle(surf, RING, (240, 240), 234, 3)
+    t = title_f.render("TV", True, CYAN)
+    surf.blit(t, t.get_rect(center=(240, 64)))
+    label = str(getattr(state, "tv_label", None) or "Samsung LAN remote")
+    sub = small_f.render(label[:36], True, DIM)
+    surf.blit(sub, sub.get_rect(center=(240, 96)))
+
+    _pill(pygame, surf, fonts, pygame.Rect(92, 122, 296, 48), (40, 28, 32), MUTE_BD, "POWER")
+    _pill(pygame, surf, fonts, pygame.Rect(72, 190, 90, 46), PILL_BG, PILL_BD, "−")
+    _pill(pygame, surf, fonts, pygame.Rect(176, 190, 128, 46), (22, 34, 52), (110, 185, 225), "MUTE")
+    _pill(pygame, surf, fonts, pygame.Rect(318, 190, 90, 46), PILL_BG, PILL_BD, "+")
+    _pill(pygame, surf, fonts, pygame.Rect(68, 258, 162, 46), (22, 34, 52), (110, 185, 225), "PLAY")
+    _pill(pygame, surf, fonts, pygame.Rect(248, 258, 164, 46), (22, 34, 52), (110, 185, 225), "HOME")
+    _pill(pygame, surf, fonts, pygame.Rect(130, 342, 220, 52), (32, 64, 88), CYAN, "BACK")
+
+
 def draw_display(pygame, surf, fonts, state: SettingsState) -> None:
     """Brightness − / % / + on the round 480×480 Display page."""
     title_f, btn_f, small_f = fonts
@@ -264,5 +285,8 @@ def draw_settings_page(
         return
     if state.page == "display":
         draw_display(pygame, surf, fonts, state)
+        return
+    if state.page == "tv":
+        draw_tv(pygame, surf, fonts, state)
         return
     draw_settings(pygame, surf, fonts, state)

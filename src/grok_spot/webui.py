@@ -34,6 +34,8 @@ class WebUIContext:
     get_firewall: Callable[[], dict[str, Any]] | None = None
     get_intercom: Callable[[], dict[str, Any]] | None = None
     drop_in: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    get_tv: Callable[[], dict[str, Any]] | None = None
+    handle_tv: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
 
 
 def static_bytes(rel: str) -> tuple[bytes, str] | None:
@@ -145,4 +147,16 @@ def handle_api(
     if route == "/api/usage":
         extra = ctx.extra() if ctx.extra else {}
         return 200, extra.get("usage") or {}
+    if route == "/api/tv" or route.startswith("/api/tv/"):
+        if ctx.handle_tv:
+            try:
+                return 200, ctx.handle_tv(method, route, body)
+            except Exception as exc:  # noqa: BLE001
+                return 200, {"ok": False, "error": str(exc)}
+        if route in {"/api/tv", "/api/tv/status"} and method == "GET":
+            if ctx.get_tv:
+                return 200, ctx.get_tv()
+            extra = ctx.extra() if ctx.extra else {}
+            return 200, extra.get("tv") or {"enabled": False, "token_present": False}
+        return 501, {"ok": False, "error": "TV remote is not wired"}
     return None

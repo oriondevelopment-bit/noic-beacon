@@ -57,6 +57,65 @@
     </div>
   </section>
 
+  <section class="card" id="tv-card">
+    <h2>TV Remote</h2>
+    <p class="muted">Samsung Tizen on this Wi-Fi. LOCAL ONLY — no hub, no streaming on Beacon.</p>
+    <div class="row">
+      <span class="k">TV</span>
+      <span id="tv-state" class="v">not configured</span>
+    </div>
+    <div class="row">
+      <span class="k">Pairing</span>
+      <span id="tv-pair" class="v">—</span>
+    </div>
+    <label>IP
+      <input id="tv-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="192.168.x.x">
+    </label>
+    <label>MAC (Wake-on-LAN)
+      <input id="tv-mac" type="text" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF">
+    </label>
+    <div class="actions">
+      <button type="button" id="tv-discover">Discover</button>
+      <button type="button" id="tv-save">Save</button>
+      <button type="button" id="tv-pair-btn" class="primary">Pair</button>
+    </div>
+    <pre id="tv-discover-out" class="muted"></pre>
+    <div class="toggles tv-power">
+      <button type="button" id="tv-on">Power on</button>
+      <button type="button" id="tv-off">Power off</button>
+    </div>
+    <div class="toggles">
+      <button type="button" id="tv-voldown">Vol −</button>
+      <button type="button" id="tv-mute">Mute</button>
+      <button type="button" id="tv-volup">Vol +</button>
+    </div>
+    <div class="toggles">
+      <button type="button" id="tv-play">Play</button>
+      <button type="button" id="tv-pause">Pause</button>
+    </div>
+    <div class="dpad" aria-label="D-pad">
+      <button type="button" id="tv-up" class="dpad-up">▲</button>
+      <button type="button" id="tv-left" class="dpad-left">◀</button>
+      <button type="button" id="tv-enter" class="dpad-ok">OK</button>
+      <button type="button" id="tv-right" class="dpad-right">▶</button>
+      <button type="button" id="tv-down" class="dpad-down">▼</button>
+    </div>
+    <div class="toggles">
+      <button type="button" id="tv-home">Home</button>
+      <button type="button" id="tv-back">Back</button>
+      <button type="button" id="tv-source">Source</button>
+    </div>
+    <p class="muted">Apps on the TV (not on this Spot)</p>
+    <div class="toggles tv-apps">
+      <button type="button" data-tv-app="youtube">YouTube</button>
+      <button type="button" data-tv-app="netflix">Netflix</button>
+      <button type="button" data-tv-app="prime">Prime</button>
+      <button type="button" data-tv-app="plex">Plex</button>
+      <button type="button" data-tv-app="disney+">Disney+</button>
+      <button type="button" data-tv-app="spotify">Spotify</button>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Home & mesh</h2>
     <div class="toggles">

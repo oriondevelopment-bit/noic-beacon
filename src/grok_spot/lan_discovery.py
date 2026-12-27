@@ -17,6 +17,7 @@ def ssdp_search(
     timeout: float = 1.5,
     sock: socket.socket | None = None,
     recv: Any | None = None,
+    st: str = SSDP_ST,
 ) -> list[dict[str, str]]:
     """Send a single M-SEARCH and parse responses. Safe to mock in tests."""
     payload = (
@@ -24,7 +25,7 @@ def ssdp_search(
         f"HOST: {SSDP_ADDR[0]}:{SSDP_ADDR[1]}\r\n"
         'MAN: "ssdp:discover"\r\n'
         f"MX: {SSDP_MX}\r\n"
-        f"ST: {SSDP_ST}\r\n"
+        f"ST: {st}\r\n"
         "\r\n"
     ).encode("ascii")
     owned = sock is None

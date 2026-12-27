@@ -59,3 +59,5 @@ like a Matter device.
 Best-effort SSDP M-SEARCH plus optional mDNS types (`_home-assistant._tcp`,
 `_hap._tcp`, `_matter._tcp`, `_mqtt._tcp`, `_noic-mesh._tcp`). Discovery is
 read-only; control still goes through HA or MQTT.
+
+Samsung TVs are a separate local-LAN remote (not HA). See [`TV_REMOTE.md`](TV_REMOTE.md).
