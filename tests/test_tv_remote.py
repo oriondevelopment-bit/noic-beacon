@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -25,10 +27,12 @@ from grok_spot.spot_settings import (
 from grok_spot.tools import ToolRegistry
 from grok_spot.tv_remote import (
     APP_IDS,
+    CONNECT_TIMEOUT,
     REMOTE_NAME,
     SSDP_TV_ST,
     TvConfig,
     SamsungTVRemote,
+    _ws_session_live,
     is_lan_ip,
     key_payload,
     magic_packet,
@@ -292,6 +296,7 @@ def test_phone_ui_html_and_api_tv_endpoints(tmp_path: Path) -> None:
     assert "data-tv-app=\"youtube\"" in index
     assert "/api/tv/discover" in js
     assert "/api/tv/pair" in js
+    assert 'sendJSON("/api/tv/pair", {}, "POST", 35000)' in js
     assert "/api/tv/power" in js
     assert "/api/tv/key" in js
     assert "KEY_HOME" in js
@@ -449,6 +454,101 @@ def test_ws_url_and_key_aliases() -> None:
     cfg = load_config(path=None, load_env=False)
     assert cfg.section("tv")["enabled"] is False
     assert cfg.tv_enabled is False
+
+
+def test_ws_session_live_waits_past_connect_timeout_for_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Allow/Deny on the TV takes longer than CONNECT_TIMEOUT (~2.5s)."""
+    import websockets
+
+    delay = CONNECT_TIMEOUT + 0.4
+    payload = json.dumps(
+        {"event": "ms.channel.connect", "data": {"token": "late-token-42"}}
+    )
+
+    class FakeWS:
+        async def recv(self):
+            await asyncio.sleep(delay)
+            return payload
+
+        async def send(self, _payload):
+            return None
+
+    class FakeConnect:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("open_timeout") == CONNECT_TIMEOUT
+
+        async def __aenter__(self):
+            return FakeWS()
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(websockets, "connect", lambda *a, **k: FakeConnect(*a, **k))
+    started = time.monotonic()
+    result = _ws_session_live(
+        "wss://192.168.1.50:8002/api/v2/channels/samsung.remote.control?name=x",
+        use_tls=True,
+        wait_connect=True,
+        wait_seconds=CONNECT_TIMEOUT + 1.5,
+        messages=[],
+        pace=0.0,
+    )
+    elapsed = time.monotonic() - started
+    assert result["ok"] is True
+    assert result["token"] == "late-token-42"
+    assert elapsed >= CONNECT_TIMEOUT
+
+
+def test_pair_saves_token_and_send_key_uses_wss_token(tmp_path: Path) -> None:
+    urls: list[str] = []
+
+    def ws_session(url, **kwargs):
+        urls.append(url)
+        if "token=" not in url:
+            return {"ok": True, "data": {"token": "PAIRTOKEN"}}
+        return {"ok": True, "token": "PAIRTOKEN"}
+
+    path = tmp_path / "config.yaml"
+    remote = SamsungTVRemote(
+        TvConfig(enabled=True, ip="192.168.1.50", use_tls=True, port=8002, token=""),
+        config_path=path,
+        http=FakeHttp(),
+        ws_session=ws_session,
+        sleep=lambda _s: None,
+    )
+    result = remote.pair()
+    assert result["ok"] is True
+    assert result["paired"] is True
+    assert result["token_present"] is True
+    assert remote.config.token == "PAIRTOKEN"
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert saved["tv"]["token"] == "PAIRTOKEN"
+
+    keyed = remote.send_key("KEY_HOME")
+    assert keyed["ok"] is True
+    assert any(
+        u.startswith("wss://192.168.1.50:8002/") and "&token=PAIRTOKEN" in u for u in urls
+    )
+
+
+def test_pair_tls_without_token_reports_unpaired(tmp_path: Path) -> None:
+    remote = SamsungTVRemote(
+        TvConfig(enabled=True, ip="192.168.1.50", use_tls=True, port=8002, token=""),
+        config_path=tmp_path / "config.yaml",
+        http=FakeHttp(),
+        ws_session=lambda *a, **k: {"ok": True, "token": ""},
+    )
+    result = remote.pair()
+    assert result["ok"] is False
+    assert result["paired"] is False
+    assert result["token_present"] is False
+    blob = f"{result.get('error') or ''} {result.get('message') or ''}"
+    assert "Allow" in blob
+    assert "30 seconds" in blob
+    assert "Access Notification" in blob
+    assert "First Time Only" in blob
 
 
 def test_docs_exist_and_stay_local() -> None:

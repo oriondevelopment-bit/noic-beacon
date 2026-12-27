@@ -571,15 +571,31 @@ class SamsungTVRemote:
         )
         if not result.get("ok"):
             return result
-        token = str(result.get("token") or "")
+        token = _token_from_payload(result)
         if token:
             self._store_token(token)
+            self._persist()
         self.config.enabled = True
         self._persist()
+        token_present = bool(str(self.config.token or "").strip())
+        if self.config.use_tls and not token_present:
+            message = (
+                "No pairing token received. Press Allow on the TV within 30 seconds. "
+                "Check Samsung TV Settings → General → External Device Manager → "
+                "Device Connect Manager → Access Notification → First Time Only."
+            )
+            return {
+                "ok": False,
+                "paired": False,
+                "token_present": False,
+                "ip": self.config.ip,
+                "error": message,
+                "message": message,
+            }
         return {
             "ok": True,
-            "paired": bool(self.config.token) or not self.config.use_tls,
-            "token_present": bool(self.config.token),
+            "paired": token_present or not self.config.use_tls,
+            "token_present": token_present,
             "ip": self.config.ip,
             "message": "Click Allow on the TV if prompted. Token is saved locally.",
         }
@@ -959,7 +975,10 @@ def _ws_session_live(
                 while time.monotonic() < deadline:
                     remaining = max(0.05, deadline - time.monotonic())
                     try:
-                        raw = await asyncio.wait_for(ws.recv(), timeout=min(remaining, CONNECT_TIMEOUT))
+                        # Pairing must wait the full remaining deadline (up to
+                        # PAIR_WAIT_SECONDS). CONNECT_TIMEOUT is only for TCP/TLS
+                        # open_timeout; capping recv here aborted Allow/Deny popups.
+                        raw = await asyncio.wait_for(ws.recv(), timeout=remaining)
                     except asyncio.TimeoutError:
                         break
                     except Exception:
@@ -971,11 +990,12 @@ def _ws_session_live(
                     if not isinstance(msg, dict):
                         continue
                     event = str(msg.get("event") or "")
+                    extracted = _token_from_payload(msg)
+                    if extracted:
+                        token = extracted
                     if event in {"ms.channel.unauthorized", "ms.error"}:
                         raise RuntimeError("TV rejected the remote session (re-pair?)")
                     if event == "ms.channel.connect":
-                        data = msg.get("data") if isinstance(msg.get("data"), dict) else {}
-                        token = str(data.get("token") or "")
                         break
             for index, payload in enumerate(messages):
                 await ws.send(json.dumps(payload))
@@ -1018,6 +1038,14 @@ def _run_coro(factory: Callable[[], Any], *, timeout: float) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
     return {"ok": True, "value": value}
+
+
+def _token_from_payload(payload: Any) -> str:
+    """Pull a pairing token from ``data.token`` or a top-level ``token`` field."""
+    if not isinstance(payload, dict):
+        return ""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    return str(data.get("token") or payload.get("token") or "").strip()
 
 
 def _truthy(value: Any) -> bool:
