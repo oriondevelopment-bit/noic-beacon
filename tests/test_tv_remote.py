@@ -26,6 +26,7 @@ from grok_spot.spot_settings import (
 )
 from grok_spot.tools import ToolRegistry
 from grok_spot.tv_remote import (
+    APP_ID_CANDIDATES,
     APP_IDS,
     CONNECT_TIMEOUT,
     REMOTE_NAME,
@@ -39,6 +40,7 @@ from grok_spot.tv_remote import (
     normalize_mac,
     persist_tv_config,
     remote_name_b64,
+    resolve_app_candidates,
     resolve_app_id,
     resolve_key,
     tv_config_from_mapping,
@@ -70,9 +72,10 @@ TV_INFO = {
 
 
 class FakeHttp:
-    def __init__(self) -> None:
+    def __init__(self, missing: set[str] | frozenset[str] | None = None) -> None:
         self.calls: list[tuple[str, str]] = []
         self.apps: dict[str, dict] = {}
+        self.missing = set(missing or [])
 
     def __call__(self, method, url, timeout=None, json=None):
         self.calls.append((method, url))
@@ -81,6 +84,8 @@ class FakeHttp:
             return dict(TV_INFO)
         if parsed.path.startswith("/api/v2/applications/"):
             app_id = parsed.path.rstrip("/").rsplit("/", 1)[-1]
+            if app_id in self.missing:
+                raise ConnectionError(f"404 Client Error: Not Found for {app_id}")
             if method == "POST":
                 self.apps[app_id] = {"running": True}
                 return {"ok": True, "id": app_id}
@@ -229,6 +234,94 @@ def test_rest_app_launch_and_known_map() -> None:
     playa = remote.launch_app("TV Playa")
     assert playa["ok"] is False
     assert "not configured" in playa["error"]
+
+
+def _app_ids_posted(http: FakeHttp) -> list[str]:
+    ids: list[str] = []
+    for method, url in http.calls:
+        if method != "POST":
+            continue
+        path = urlparse(url).path.rstrip("/")
+        if path.startswith("/api/v2/applications/"):
+            ids.append(path.rsplit("/", 1)[-1])
+    return ids
+
+
+def test_netflix_launches_2019_tizen_id_first() -> None:
+    assert APP_IDS["netflix"] == "3201907018807"
+    assert APP_ID_CANDIDATES["netflix"] == ["3201907018807", "11101200001"]
+    assert resolve_app_id("netflix")[0] == "3201907018807"
+    assert resolve_app_candidates("Netflix") == [
+        ("3201907018807", "netflix"),
+        ("11101200001", "netflix"),
+    ]
+    http = FakeHttp()
+    remote = _remote(http=http, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    launched = remote.launch_app("netflix")
+    assert launched["ok"] is True
+    assert launched["via"] == "http"
+    assert launched["app_id"] == "3201907018807"
+    posted = _app_ids_posted(http)
+    assert posted[0] == "3201907018807"
+    assert "11101200001" not in posted
+
+
+def test_netflix_falls_back_to_legacy_tizen_id() -> None:
+    http = FakeHttp(missing={"3201907018807"})
+    remote = _remote(http=http, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    launched = remote.launch_app("netflix")
+    assert launched["ok"] is True
+    assert launched["via"] == "http"
+    assert launched["app_id"] == "11101200001"
+    assert _app_ids_posted(http) == ["3201907018807", "11101200001"]
+    status = remote.app_status("netflix")
+    assert status["ok"] is True
+    assert status["app_id"] == "11101200001"
+
+
+def test_prime_video_tries_2019_id_then_legacy() -> None:
+    for alias in ("prime", "prime video", "primevideo", "amazon", "amazon prime"):
+        assert APP_IDS[alias] == "3201910019365"
+        assert APP_ID_CANDIDATES[alias] == ["3201910019365", "3201512006785"]
+        assert resolve_app_candidates(alias)[0][0] == "3201910019365"
+
+    http = FakeHttp()
+    remote = _remote(http=http, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    launched = remote.launch_app("prime video")
+    assert launched["ok"] is True
+    assert launched["app_id"] == "3201910019365"
+    assert _app_ids_posted(http) == ["3201910019365"]
+
+    http_old = FakeHttp(missing={"3201910019365"})
+    remote_old = _remote(http=http_old, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    fallback = remote_old.launch_app("Prime Video")
+    assert fallback["ok"] is True
+    assert fallback["via"] == "http"
+    assert fallback["app_id"] == "3201512006785"
+    assert _app_ids_posted(http_old) == ["3201910019365", "3201512006785"]
+
+    status_http = FakeHttp(missing={"3201910019365"})
+    status_remote = _remote(http=status_http)
+    status = status_remote.app_status("amazon prime")
+    assert status["ok"] is True
+    assert status["app_id"] == "3201512006785"
+
+
+def test_launch_app_websocket_uses_primary_id_after_http_fail() -> None:
+    http = FakeHttp(missing={"3201907018807", "11101200001"})
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True}
+
+    remote = _remote(http=http, ws_session=ws_session)
+    launched = remote.launch_app("netflix")
+    assert launched["ok"] is True
+    assert launched["via"] == "websocket"
+    assert launched["app_id"] == "3201907018807"
+    assert sent[0][0]["params"]["data"]["appId"] == "3201907018807"
+    assert _app_ids_posted(http) == ["3201907018807", "11101200001"]
 
 
 def test_disabled_and_unreachable_are_graceful() -> None:
