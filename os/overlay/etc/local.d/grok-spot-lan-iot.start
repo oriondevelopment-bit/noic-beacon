@@ -1,0 +1,18 @@
+#!/bin/sh
+# OpenRC local.d hook: LAN-only IoT discovery (UDP 1900/5353/6666/6667/7000
+# from RFC1918). Never opens TCP, never enables SSH, never changes DROP.
+# Best-effort — missing iptables is not a boot failure.
+HELPER=
+for candidate in \
+    /data/grok-spot/allow-lan-iot-discovery.sh \
+    /opt/grok-spot/os/firewall/allow-lan-iot-discovery.sh \
+    /usr/local/lib/grok-spot/allow-lan-iot-discovery.sh
+do
+    if [ -f "$candidate" ]; then
+        HELPER=$candidate
+        break
+    fi
+done
+if [ -n "$HELPER" ]; then
+    sh "$HELPER" --apply >/dev/null 2>&1 || true
+fi

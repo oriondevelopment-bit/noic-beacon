@@ -119,6 +119,14 @@ emit_plan() {
     log "nft add rule ${FAMILY} ${TABLE} inbound ip saddr ${cidr} tcp dport 8743 accept  # Companion WebSocket"
   done
 
+  log "# LAN-only IoT discovery (UDP). RFC1918 sources only. Never TCP, never SSH."
+  log "# 1900 SSDP/Samsung TV · 5353 mDNS/Matter · 6666/6667/7000 Tuya/SmartLife"
+  for cidr in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do
+    for port in 1900 5353 6666 6667 7000; do
+      log "nft add rule ${FAMILY} ${TABLE} inbound ip saddr ${cidr} udp dport ${port} accept  # LAN IoT discovery"
+    done
+  done
+
   if [ -f "$ALLOW_FILE" ]; then
     extract_cidrs "$ALLOW_FILE" | while IFS= read -r cidr; do
       [ -n "$cidr" ] || continue

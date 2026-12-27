@@ -7,6 +7,7 @@ New IoT / mesh / usage / gender shortcuts live on page ``more`` (title tap).
 
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -345,6 +346,10 @@ def persist_settings(
         data.setdefault("intercom", {})["enabled"] = bool(intercom_enabled)
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    try:
+        os.chmod(config_path, 0o600)
+    except OSError:
+        pass
     return data
 
 

@@ -23,6 +23,11 @@ import yaml
 NFT_FAMILY = "inet"
 NFT_TABLE = "grok_spot"
 
+# UDP discovery ports that stay on the home LAN. Never opened as TCP.
+# 1900 SSDP (Samsung TV), 5353 mDNS/Matter, 6666/6667/7000 Tuya/SmartLife.
+LAN_IOT_UDP_PORTS = (1900, 5353, 6666, 6667, 7000)
+RFC1918_CIDRS = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+
 DEFAULT_ALLOW_HOSTS = (
     "api.grok.com",
     "grok.com",
@@ -394,11 +399,16 @@ class FirewallEngine:
             f"add rule {NFT_FAMILY} {NFT_TABLE} outbound oif lo accept",
             f"add rule {NFT_FAMILY} {NFT_TABLE} inbound iif lo accept",
         ]
-        lan_cidrs = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        lan_cidrs = RFC1918_CIDRS
         for cidr in lan_cidrs:
             lines.append(
                 f"add rule {NFT_FAMILY} {NFT_TABLE} inbound ip saddr {cidr} tcp dport {{ 8742, 8743 }} accept"
             )
+        for cidr in lan_cidrs:
+            for port in LAN_IOT_UDP_PORTS:
+                lines.append(
+                    f"add rule {NFT_FAMILY} {NFT_TABLE} inbound ip saddr {cidr} udp dport {port} accept"
+                )
         for cidr in self.policy.allow_cidrs:
             if ":" in cidr:
                 lines.append(f"add rule {NFT_FAMILY} {NFT_TABLE} outbound ip6 daddr {cidr} accept")

@@ -386,6 +386,9 @@ def test_phone_ui_html_and_api_tv_endpoints(tmp_path: Path) -> None:
     assert "id=\"tv-card\"" in index
     assert "TV Remote" in index
     assert "LOCAL ONLY" in index
+    assert "Scan for TV" in index
+    assert "Advanced: enter TV IP manually" in index
+    assert "<details" in index
     assert "data-tv-app=\"youtube\"" in index
     assert "/api/tv/discover" in js
     assert "/api/tv/pair" in js

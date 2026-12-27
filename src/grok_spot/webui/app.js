@@ -113,16 +113,18 @@ function applySmartHome(home) {
   const ul = $("sh-lights");
   ul.innerHTML = "";
   if (!lights.length) {
-    ul.innerHTML = '<li class="muted">No SmartLife lights yet</li>';
+    ul.innerHTML = '<li class="muted">No SmartLife lights yet — tap Scan Wi-Fi</li>';
   } else {
     lights.forEach((light) => {
       const li = document.createElement("li");
       li.className = "sh-light";
       const on = light.on === true;
+      const keyHint = light.local_key_present ? "" : '<span class="tag">needs key import</span>';
       li.innerHTML = `
         <div class="row">
           <span>${light.name || light.id}</span>
           <span class="tag">${light.room || ""}</span>
+          ${keyHint}
         </div>
         <div class="toggles">
           <button type="button" class="toggle ${on ? "on" : "off"}" data-sh-id="${light.id}" data-sh-act="toggle">${on ? "On" : "Off"}</button>
@@ -146,6 +148,61 @@ function applySmartHome(home) {
   setToggle($("sh-mode-off"), mode === "off", "Off", "Off");
   window._shTarget = therm.target != null ? Number(therm.target) : 72;
   window._shUnit = unit;
+  const msg = therm.status_message || therm.message || therm.error || "";
+  if (msg && document.activeElement !== $("sh-pair-code")) {
+    $("sh-therm-msg").textContent = msg;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderLightScanCards(found) {
+  const wrap = $("sh-scan-cards");
+  wrap.innerHTML = "";
+  window._shScan = found || [];
+  if (!found || !found.length) return;
+  found.forEach((item, i) => {
+    const card = document.createElement("div");
+    card.className = "scan-card";
+    const label = escapeHtml(item.name || "SmartLife bulb");
+    const version = escapeHtml(item.version || "");
+    card.innerHTML = `
+      <div class="row">
+        <strong>${label}</strong>
+        <span class="tag">${version ? "v" + version : "found on Wi-Fi"}</span>
+      </div>
+      <label>Room / name
+        <input type="text" data-scan-name="${i}" value="${label}" autocomplete="off">
+      </label>
+      <button type="button" class="primary" data-scan-add="${i}">Add</button>`;
+    wrap.appendChild(card);
+  });
+}
+
+function renderTvScanCards(tvs) {
+  const wrap = $("tv-scan-cards");
+  wrap.innerHTML = "";
+  window._tvScan = tvs || [];
+  if (!tvs || !tvs.length) return;
+  tvs.forEach((tv, i) => {
+    const card = document.createElement("div");
+    card.className = "scan-card";
+    const name = escapeHtml(tv.name || "Samsung TV");
+    const model = escapeHtml(tv.model || "");
+    card.innerHTML = `
+      <div class="row">
+        <strong>${name}</strong>
+        <span class="tag">${model || "Samsung"}</span>
+      </div>
+      <button type="button" class="primary" data-tv-use="${i}">Use this TV</button>`;
+    wrap.appendChild(card);
+  });
 }
 
 function renderPeers(inter) {
@@ -308,16 +365,35 @@ function bind() {
     await refresh();
   });
   $("tv-discover").addEventListener("click", async () => {
-    $("tv-discover-out").textContent = "Scanning LAN…";
+    $("tv-discover-out").textContent = "Looking for your TV on Wi-Fi…";
+    $("tv-scan-cards").innerHTML = "";
     const data = await sendJSON("/api/tv/discover", {});
     const tvs = data.tvs || [];
+    renderTvScanCards(tvs);
     $("tv-discover-out").textContent = tvs.length
-      ? tvs.map((t) => `${t.name || "Samsung"} · ${t.ip} · ${t.model || ""}`).join("\n")
-      : (data.error || "No Samsung TVs found");
+      ? "Tap your TV, then tap Pair and press Allow on the TV remote."
+      : (data.error || "No Samsung TVs found on this Wi-Fi");
     if (tvs[0]) {
       if (!$("tv-ip").value) $("tv-ip").value = tvs[0].ip || "";
       if (!$("tv-mac").value) $("tv-mac").value = tvs[0].mac || "";
     }
+    await refresh();
+  });
+  $("tv-scan-cards").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-tv-use]");
+    if (!btn) return;
+    const item = (window._tvScan || [])[Number(btn.getAttribute("data-tv-use"))];
+    if (!item) return;
+    $("tv-ip").value = item.ip || "";
+    $("tv-mac").value = item.mac || "";
+    await sendJSON("/api/tv/config", {
+      ip: item.ip || "",
+      mac: item.mac || "",
+      enabled: true,
+      device_name: item.name || "",
+      model: item.model || "",
+    });
+    $("tv-discover-out").textContent = "TV saved. Tap Pair, then press Allow on the TV remote.";
     await refresh();
   });
   $("tv-save").addEventListener("click", async () => {
@@ -392,16 +468,95 @@ function bind() {
     await loadSmartHome();
   });
   $("sh-light-scan").addEventListener("click", async () => {
-    $("sh-scan-out").textContent = "Scanning LAN…";
+    $("sh-scan-out").textContent = "Looking for SmartLife bulbs on Wi-Fi…";
+    $("sh-scan-cards").innerHTML = "";
     const data = await sendJSON("/api/smarthome/lights/scan", {});
     const found = data.lights || [];
+    renderLightScanCards(found);
     $("sh-scan-out").textContent = found.length
-      ? found.map((item) => `${item.name || "Light"} · ${item.ip} · ${item.device_id || ""}`).join("\n")
-      : (data.hint || data.error || "No SmartLife bulbs found");
+      ? "Tap Add on a bulb. No IP address needed — we fill that in for you."
+      : (data.hint || data.error || "No SmartLife bulbs found on this Wi-Fi");
     if (found[0] && !$("sh-light-ip").value) {
       $("sh-light-ip").value = found[0].ip || "";
       $("sh-light-device").value = found[0].device_id || "";
     }
+  });
+  $("sh-scan-cards").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-scan-add]");
+    if (!btn) return;
+    const idx = Number(btn.getAttribute("data-scan-add"));
+    const item = (window._shScan || [])[idx];
+    if (!item) return;
+    const card = btn.closest(".scan-card");
+    const nameEl = card && card.querySelector("[data-scan-name]");
+    const name = (nameEl && nameEl.value.trim()) || item.name || "SmartLife Light";
+    await sendJSON("/api/smarthome/lights", {
+      name,
+      room: name,
+      ip: item.ip || "",
+      device_id: item.device_id || "",
+      version: item.version || "3.3",
+    });
+    $("sh-scan-out").textContent = "Saved. Import keys once (devices.json or SmartLife login) if the bulb still needs a local key.";
+    await loadSmartHome();
+  });
+  async function importDevicesJsonText(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      $("sh-import-msg").textContent = "That file is not valid JSON.";
+      return;
+    }
+    const data = await sendJSON("/api/smarthome/lights/import-json", Array.isArray(parsed) ? { devices: parsed } : parsed);
+    $("sh-import-msg").textContent = data.message || data.error || "";
+    await loadSmartHome();
+  }
+  $("sh-devices-json").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    await importDevicesJsonText(await file.text());
+    e.target.value = "";
+  });
+  const drop = $("sh-json-drop");
+  ["dragenter", "dragover"].forEach((evt) => {
+    drop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      drop.classList.add("drag");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    drop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      drop.classList.remove("drag");
+    });
+  });
+  drop.addEventListener("drop", async (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    await importDevicesJsonText(await file.text());
+  });
+  $("sh-open-cloud").addEventListener("click", () => {
+    $("sh-cloud-panel").classList.remove("hidden");
+  });
+  $("sh-cloud-cancel").addEventListener("click", () => {
+    $("sh-cloud-panel").classList.add("hidden");
+    $("sh-cloud-key").value = "";
+    $("sh-cloud-secret").value = "";
+  });
+  $("sh-cloud-fetch").addEventListener("click", async () => {
+    $("sh-cloud-msg").textContent = "Fetching local keys once…";
+    const data = await sendJSON("/api/smarthome/lights/cloud-import", {
+      api_key: $("sh-cloud-key").value.trim(),
+      api_secret: $("sh-cloud-secret").value,
+      api_region: $("sh-cloud-region").value,
+    });
+    $("sh-cloud-msg").textContent = data.message || data.error || "";
+    $("sh-import-msg").textContent = data.message || data.error || "";
+    $("sh-cloud-key").value = "";
+    $("sh-cloud-secret").value = "";
+    if (data.ok) $("sh-cloud-panel").classList.add("hidden");
+    await loadSmartHome();
   });
   async function thermControl(action, extra) {
     const data = await sendJSON("/api/smarthome/thermostat/control", { action, ...(extra || {}) });
@@ -416,10 +571,16 @@ function bind() {
   $("sh-mode-off").addEventListener("click", () => thermControl("set_mode", { mode: "off" }));
   $("sh-therm-pair").addEventListener("click", async () => {
     const code = $("sh-pair-code").value.trim();
-    $("sh-therm-msg").textContent = "Pairing over Matter…";
+    $("sh-therm-msg").textContent = "Pairing over Matter… no IP address needed.";
     const data = await sendJSON("/api/smarthome/thermostat/pair", { pairing_code: code });
     $("sh-therm-msg").textContent = data.message || data.error || "";
     if (data.ok) $("sh-pair-code").value = "";
+    await loadSmartHome();
+  });
+  $("sh-therm-bridge").addEventListener("click", async () => {
+    $("sh-therm-msg").textContent = "Starting the local Matter bridge…";
+    const data = await sendJSON("/api/smarthome/thermostat/start-bridge", {});
+    $("sh-therm-msg").textContent = data.message || data.error || "";
     await loadSmartHome();
   });
   $("sh-therm-refresh").addEventListener("click", loadSmartHome);

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import colorsys
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -81,6 +82,74 @@ class LightTransport(Protocol):
 
 
 ScanFn = Callable[[float], list[dict[str, Any]]]
+CloudFactory = Callable[..., Any]
+
+
+def chmod_private(path: str | Path) -> None:
+    """Restrict config.yaml (local keys live here) to owner read/write."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        logger.debug("could not chmod 600 %s", path)
+
+
+def redact_secrets(text: str, *secrets: str) -> str:
+    """Strip provided secrets from an error string. Never invent placeholders."""
+    out = str(text or "")
+    for secret in secrets:
+        token = str(secret or "")
+        if len(token) >= 4:
+            out = out.replace(token, "[redacted]")
+    return out
+
+
+def _normalize_devices_json(payload: Any) -> list[dict[str, Any]]:
+    """Accept a tinytuya devices.json array, ``{devices: [...]}``, or one object."""
+    if payload is None:
+        return []
+    if isinstance(payload, str):
+        return []
+    if isinstance(payload, dict):
+        if isinstance(payload.get("devices"), list):
+            return [item for item in payload["devices"] if isinstance(item, dict)]
+        if isinstance(payload.get("lights"), list):
+            return [item for item in payload["lights"] if isinstance(item, dict)]
+        # A single device object (has an id/key) — wrap it.
+        if any(payload.get(key) for key in ("id", "gwId", "device_id", "key", "local_key", "localKey")):
+            return [payload]
+        return []
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    return []
+
+
+def _light_payload_from_tuya_row(raw: dict[str, Any], lan_by_id: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Map a tinytuya wizard / Cloud row onto add_light fields. Keeps the local key for persist only."""
+    device_id = str(
+        raw.get("id") or raw.get("gwId") or raw.get("device_id") or raw.get("uuid") or ""
+    ).strip()
+    name = str(raw.get("name") or raw.get("product_name") or raw.get("product") or "SmartLife Light").strip()
+    ip = str(raw.get("ip") or raw.get("address") or "").strip()
+    version = str(raw.get("version") or raw.get("ver") or DEFAULT_VERSION).strip() or DEFAULT_VERSION
+    local_key = str(raw.get("key") or raw.get("local_key") or raw.get("localKey") or "")
+    room = str(raw.get("room") or "").strip()
+    lan = (lan_by_id or {}).get(device_id) if device_id else None
+    if lan and (not ip or not is_lan_ip(ip)):
+        ip = str(lan.get("ip") or ip)
+        if not raw.get("version") and lan.get("version"):
+            version = str(lan.get("version") or version)
+        if name in {"SmartLife Light", ""} and lan.get("name"):
+            name = str(lan.get("name") or name)
+    return {
+        "name": name,
+        "room": room,
+        "ip": ip,
+        "device_id": device_id,
+        "local_key": local_key,
+        "version": version,
+        "supports_color": _truthy(raw.get("supports_color"), default=True),
+        "supports_temp": _truthy(raw.get("supports_temp"), default=True),
+    }
 
 
 @dataclass
@@ -201,6 +270,7 @@ def persist_lights(path: str | Path, lights: list[LightConfig]) -> dict[str, Any
     data["smart_home"] = section
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    chmod_private(config_path)
     return data
 
 
@@ -454,10 +524,12 @@ class SmartLights:
         *,
         config_path: str | Path | None = None,
         transport: LightTransport | None = None,
+        cloud_factory: CloudFactory | None = None,
     ):
         self.lights = list(lights or [])
         self.config_path = Path(config_path) if config_path else None
         self.transport = transport if transport is not None else default_transport()
+        self._cloud_factory = cloud_factory
         self._last_states: dict[str, LightState] = {}
 
     def summary(self) -> dict[str, Any]:
@@ -556,8 +628,148 @@ class SmartLights:
             )
         hint = None
         if not rows and isinstance(self.transport, MissingTinytuya):
-            hint = "Install tinytuya (`pip install 'grok-spot[iot]'`) to scan the LAN for SmartLife bulbs."
+            hint = "SmartLife scanning is not installed on this Beacon yet. Lights extra: pip install 'grok-spot[iot]'."
         return {"ok": True, "lights": rows, "count": len(rows), "hint": hint}
+
+    def import_devices_json(self, payload: Any, *, scan_match: bool = True) -> dict[str, Any]:
+        """Save bulbs from a tinytuya ``devices.json`` (array, wrapper, or one object).
+
+        Local keys are written to config.yaml (chmod 600) and never returned.
+        Missing IPs are filled from a LAN scan when the device id matches.
+        """
+        devices = _normalize_devices_json(payload)
+        if not devices:
+            return {
+                "ok": False,
+                "error": "No bulbs found in that file. Drop a SmartLife devices.json export, or a single device object.",
+                "imported": 0,
+                "lights": [],
+            }
+        lan_by_id: dict[str, dict[str, Any]] = {}
+        if scan_match:
+            try:
+                scanned = self.scan_lights()
+            except Exception:  # noqa: BLE001
+                scanned = {"lights": []}
+            for row in scanned.get("lights") or []:
+                did = str(row.get("device_id") or "")
+                if did:
+                    lan_by_id[did] = row
+        imported: list[dict[str, Any]] = []
+        skipped: list[str] = []
+        for raw in devices:
+            mapped = _light_payload_from_tuya_row(raw, lan_by_id)
+            if not mapped.get("device_id") and not mapped.get("name"):
+                skipped.append("unnamed")
+                continue
+            if mapped.get("ip") and not is_lan_ip(str(mapped["ip"])):
+                skipped.append(str(mapped.get("name") or mapped.get("device_id") or "bulb"))
+                continue
+            result = self.add_light(mapped)
+            if result.get("ok"):
+                imported.append(result.get("light") or {})
+            else:
+                skipped.append(str(mapped.get("name") or mapped.get("device_id") or "bulb"))
+        imported = [{k: v for k, v in (item or {}).items() if k != "local_key"} for item in imported]
+        message = (
+            f"Saved {len(imported)} SmartLife bulb(s) with local keys on this Beacon. "
+            "Cloud login was not stored. Control is LOCAL ONLY from now on."
+        )
+        if not imported:
+            message = "No bulbs could be saved. Check that the file is a SmartLife devices.json export."
+        return {
+            "ok": bool(imported),
+            "imported": len(imported),
+            "lights": imported,
+            "skipped": skipped or None,
+            "message": message,
+        }
+
+    def cloud_import(
+        self,
+        payload: dict[str, Any] | None,
+        *,
+        cloud_factory: CloudFactory | None = None,
+    ) -> dict[str, Any]:
+        """One-time Tuya Cloud fetch of local keys. Credentials are never written to disk."""
+        data = payload if isinstance(payload, dict) else {}
+        api_key = str(
+            data.get("api_key") or data.get("access_id") or data.get("client_id") or data.get("AccessID") or ""
+        ).strip()
+        api_secret = str(
+            data.get("api_secret")
+            or data.get("access_secret")
+            or data.get("client_secret")
+            or data.get("AccessSecret")
+            or ""
+        ).strip()
+        api_region = str(data.get("api_region") or data.get("region") or data.get("apiRegion") or "us").strip() or "us"
+        api_device_id = str(
+            data.get("api_device_id") or data.get("device_id") or data.get("apiDeviceID") or ""
+        ).strip()
+        if not api_key or not api_secret:
+            return {
+                "ok": False,
+                "error": "Access ID and Access Secret are required. They are used once and never saved.",
+            }
+        factory = cloud_factory if cloud_factory is not None else self._cloud_factory
+        client = None
+        try:
+            if factory is not None:
+                client = factory(
+                    api_region=api_region,
+                    api_key=api_key,
+                    api_secret=api_secret,
+                    api_device_id=api_device_id,
+                )
+            else:
+                try:
+                    import tinytuya  # type: ignore[import-untyped]
+                except Exception:
+                    return {
+                        "ok": False,
+                        "error": "SmartLife support is not installed on this Beacon yet.",
+                    }
+                kwargs: dict[str, Any] = {
+                    "apiRegion": api_region,
+                    "apiKey": api_key,
+                    "apiSecret": api_secret,
+                }
+                if api_device_id:
+                    kwargs["apiDeviceID"] = api_device_id
+                client = tinytuya.Cloud(**kwargs)
+            devices = client.getdevices() if client is not None else []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("tinytuya cloud import failed: %s", redact_secrets(str(exc), api_key, api_secret))
+            return {
+                "ok": False,
+                "error": "Could not fetch local keys. Check Access ID, Access Secret, and region. Nothing was saved.",
+            }
+        finally:
+            # Drop credentials from this frame as soon as the call returns.
+            api_secret = ""
+            api_key = ""
+        if isinstance(devices, dict):
+            devices = devices.get("devices") or devices.get("result") or []
+        if not isinstance(devices, list) or not devices:
+            return {
+                "ok": False,
+                "error": "No bulbs came back from SmartLife. Confirm the project includes your lights, then try again.",
+                "imported": 0,
+                "lights": [],
+            }
+        result = self.import_devices_json(devices, scan_match=True)
+        # Never echo cloud fields even if a caller stuffed them into devices.
+        if isinstance(result, dict):
+            result.pop("api_key", None)
+            result.pop("api_secret", None)
+            result.pop("api_key_present", None)
+            if result.get("ok"):
+                result["message"] = (
+                    f"Saved {result.get('imported') or 0} SmartLife bulb(s) with local keys. "
+                    "The one-time cloud login was discarded. Control is LOCAL ONLY from now on."
+                )
+        return result
 
     def get_status(self, target: str | None = "all") -> dict[str, Any]:
         chosen = self.resolve(target)
@@ -763,7 +975,10 @@ class SmartLights:
         if not light.local_key:
             return {
                 "ok": False,
-                "error": f"{light.name} is missing a local key. Paste it from the tinytuya wizard (never commit it).",
+                "error": (
+                    f"{light.name} is missing a local key. Use Scan Wi-Fi then Import keys "
+                    "(devices.json or one-time SmartLife login) — never type an IP address."
+                ),
             }
         return None
 

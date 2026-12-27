@@ -27,6 +27,20 @@ elif command -v python3 >/dev/null 2>&1; then
 fi
 /data/techo5-linux/unmute_spot.sh
 
+# LAN-only IoT discovery: UDP 1900/5353/6666/6667/7000 from RFC1918.
+# Never opens TCP, never enables SSH, never changes the default DROP policy.
+for _iot_fw in \
+    /data/grok-spot/allow-lan-iot-discovery.sh \
+    /opt/grok-spot/os/firewall/allow-lan-iot-discovery.sh \
+    /data/alpine-grok/opt/grok-spot/os/firewall/allow-lan-iot-discovery.sh
+do
+    if [ -f "$_iot_fw" ]; then
+        sh "$_iot_fw" --apply >/dev/null 2>&1 || true
+        break
+    fi
+done
+unset _iot_fw
+
 pkill -f "run_spot.py" 2>/dev/null || true
 killall arecord aplay 2>/dev/null || true
 sleep 2

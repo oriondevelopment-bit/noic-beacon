@@ -24,6 +24,7 @@ from grok_spot.smart_lights import (
     parse_color,
     parse_color_temp,
     persist_lights,
+    redact_secrets,
     rgb_to_hsv_hex,
 )
 from grok_spot.spot_settings import (
@@ -35,17 +36,21 @@ from grok_spot.spot_settings import (
     persist_settings,
 )
 from grok_spot.thermostat import (
+    BRIDGE_MISSING_MSG,
     CLUSTER_THERMOSTAT,
     MatterServerBackend,
     MatterThermostat,
+    READY_TO_PAIR_MSG,
     ThermostatConfig,
     c_to_f,
     clamp_temp_f,
     f_to_c,
+    friendly_matter_error,
     matter_hundredths_c,
     normalize_mode,
     parse_temperature,
     persist_thermostat,
+    start_matter_bridge,
     thermostat_from_mapping,
     validate_pairing_code,
 )
@@ -110,6 +115,22 @@ class FakeMatter:
     def commission(self, pairing_code, node_id=None):
         self.commissioned_with = pairing_code
         return {"ok": True, "node_id": int(node_id or 1)}
+
+
+class FakeCloud:
+    def __init__(self, **kwargs) -> None:
+        self.kwargs = kwargs
+
+    def getdevices(self, verbose=False):
+        return [
+            {
+                "id": "dev-den",
+                "name": "Den Light",
+                "key": "cloud-fetched-local-key",
+                "ip": "192.168.1.80",
+                "version": "3.3",
+            }
+        ]
 
 
 def _sample_light(**kwargs) -> LightConfig:
@@ -376,16 +397,30 @@ def test_phone_ui_html_and_api_smarthome_endpoints(tmp_path: Path) -> None:
     js = static_bytes("ui/app.js")[0].decode("utf-8")
     assert "id=\"smarthome-card\"" in index
     assert "Add SmartLife Light" in index
-    assert "Scan LAN" in index
+    assert "Scan Wi-Fi" in index
+    assert "no IP addresses needed" in index
+    assert "Advanced: manual light entry" in index
+    assert "<details" in index
+    assert "Pair Thermostat" in index
+    assert "Linked Matter apps" in index
     assert "Matter pairing code" in index
     assert "/api/smarthome/lights" in js
+    assert "/api/smarthome/lights/import-json" in js
+    assert "/api/smarthome/lights/cloud-import" in js
     assert "/api/smarthome/thermostat/pair" in js
+    assert "/api/smarthome/thermostat/start-bridge" in js
     assert "placeholder-local-key" not in index
+    assert "tinytuya wizard" not in index
 
     transport = FakeTuya()
     backend = FakeMatter()
     home = LocalSmartHome(
-        SmartLights([_sample_light()], config_path=tmp_path / "config.yaml", transport=transport),
+        SmartLights(
+            [_sample_light()],
+            config_path=tmp_path / "config.yaml",
+            transport=transport,
+            cloud_factory=lambda **k: FakeCloud(**k),
+        ),
         MatterThermostat(
             ThermostatConfig(enabled=True, name="Thermostat", node_id=1, unit="F"),
             config_path=tmp_path / "config.yaml",
@@ -413,6 +448,44 @@ def test_phone_ui_html_and_api_smarthome_endpoints(tmp_path: Path) -> None:
         assert lights["lights"][0]["local_key_present"] is True
         scanned = post_json(f"{url}/api/smarthome/lights/scan", {})
         assert scanned["lights"][0]["ip"] == "192.168.1.50"
+        scanned_get = get_json(f"{url}/api/smarthome/lights/scan")
+        assert scanned_get["ok"] is True
+        assert scanned_get["lights"][0]["device_id"] == "dev-living"
+        on = post_json(f"{url}/api/smarthome/lights/control", {"action": "on", "target": "all"})
+        assert on["ok"] is True
+        dim = post_json(f"{url}/api/smarthome/lights/control", {"action": "brightness", "target": "all", "value": 55})
+        assert dim["ok"] is True
+        imported = post_json(
+            f"{url}/api/smarthome/lights/import-json",
+            {
+                "devices": [
+                    {
+                        "id": "dev-kitchen",
+                        "name": "Kitchen Light",
+                        "key": "secret-import-key",
+                        "ip": "192.168.1.51",
+                        "version": "3.3",
+                    }
+                ]
+            },
+        )
+        assert imported["ok"] is True
+        assert imported["imported"] == 1
+        imported_blob = json.dumps(imported)
+        assert "secret-import-key" not in imported_blob
+        assert '"local_key":' not in imported_blob
+        cloud = post_json(
+            f"{url}/api/smarthome/lights/cloud-import",
+            {"api_key": "cloud-access-id", "api_secret": "cloud-access-secret", "api_region": "us"},
+        )
+        blob = json.dumps(cloud)
+        assert cloud["ok"] is True
+        assert "cloud-access-secret" not in blob
+        assert "cloud-access-id" not in blob
+        assert "cloud-fetched-local-key" not in blob
+        bridge = post_json(f"{url}/api/smarthome/thermostat/start-bridge", {})
+        assert "ConnectionRefused" not in json.dumps(bridge)
+        assert "ws://127.0.0.1:5580" not in json.dumps(bridge)
         on = post_json(f"{url}/api/smarthome/lights/control", {"action": "on", "target": "all"})
         assert on["ok"] is True
         dim = post_json(f"{url}/api/smarthome/lights/control", {"action": "brightness", "target": "all", "value": 55})
@@ -507,6 +580,7 @@ def test_persist_settings_keeps_local_key(tmp_path: Path) -> None:
     persist_lights(path, [_sample_light()])
     persist_thermostat(path, ThermostatConfig(enabled=True, name="Thermostat", node_id=1))
     persist_settings(path, voice="Ara", brightness=180)
+    assert (path.stat().st_mode & 0o777) == 0o600
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert data["smart_home"]["lights"][0]["local_key"] == "placeholder-local-key"
     assert data["smart_home"]["lights"][0]["ip"] == "192.168.1.50"
@@ -545,6 +619,12 @@ def test_docs_exist_and_stay_generic() -> None:
     assert "tinytuya" in doc
     assert "0x0201" in doc
     assert "LOCAL ONLY" in doc
+    assert "RFC-1918" in doc or "RFC1918" in doc or "192.168.0.0/16" in doc
+    assert "Scan Wi-Fi" in doc
+    assert "import-json" in doc
+    assert "cloud-import" in doc
+    assert "start-bridge" in doc
+    assert "chmod 600" in doc
     assert "34970112332" not in doc
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert "docs/SMART_HOME.md" in readme
@@ -552,3 +632,137 @@ def test_docs_exist_and_stay_generic() -> None:
     assert "smart_home:" in example
     assert "local_key: \"\"" in example or "local_key:" in example
     assert "placeholder-local-key" not in example
+
+
+def test_import_devices_json_matches_lan_ip_and_hides_key(tmp_path: Path) -> None:
+    transport = FakeTuya()
+    transport.scan_rows = [
+        {"ip": "192.168.1.60", "device_id": "bf-lan-match", "name": "Hall Light", "version": "3.4"}
+    ]
+    ctrl = SmartLights([], transport=transport, config_path=tmp_path / "config.yaml")
+    result = ctrl.import_devices_json(
+        [
+            {"id": "bf-lan-match", "name": "Hall Light", "key": "imported-secret-key", "version": "3.4"},
+        ]
+    )
+    assert result["ok"] is True
+    assert result["imported"] == 1
+    blob = json.dumps(result)
+    assert "imported-secret-key" not in blob
+    assert '"local_key":' not in blob
+    assert ctrl.lights[0].ip == "192.168.1.60"
+    assert ctrl.lights[0].local_key == "imported-secret-key"
+    saved = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["smart_home"]["lights"][0]["local_key"] == "imported-secret-key"
+    assert ((tmp_path / "config.yaml").stat().st_mode & 0o777) == 0o600
+    wrapped = ctrl.import_devices_json({"devices": {"id": "nope"}})
+    assert wrapped["ok"] is False
+    single = ctrl.import_devices_json(
+        {"id": "dev-office", "name": "Office", "key": "office-key", "ip": "10.0.0.40"}
+    )
+    assert single["ok"] is True
+    blocked = ctrl.import_devices_json(
+        {"id": "public", "name": "Nope", "key": "k", "ip": "8.8.8.8"}
+    )
+    assert blocked["ok"] is False or "Nope" not in json.dumps(ctrl.list_lights())
+
+
+def test_cloud_import_mocked_never_persists_secret(tmp_path: Path) -> None:
+    captured: dict = {}
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        return FakeCloud(**kwargs)
+
+    ctrl = SmartLights([], transport=FakeTuya(), config_path=tmp_path / "config.yaml", cloud_factory=factory)
+    result = ctrl.cloud_import(
+        {"api_key": "once-access-id", "api_secret": "once-access-secret", "api_region": "us"}
+    )
+    assert result["ok"] is True
+    blob = json.dumps(result)
+    assert "once-access-secret" not in blob
+    assert "cloud-fetched-local-key" not in blob
+    yaml_text = (tmp_path / "config.yaml").read_text(encoding="utf-8")
+    assert "once-access-secret" not in yaml_text
+    assert "once-access-id" not in yaml_text
+    assert "cloud-fetched-local-key" in yaml_text
+    assert captured["api_key"] == "once-access-id"
+    missing = ctrl.cloud_import({"api_key": "", "api_secret": ""})
+    assert missing["ok"] is False
+    def boom(**kwargs):
+        raise RuntimeError("once-access-secret boom")
+
+    failed = SmartLights([], transport=FakeTuya(), cloud_factory=boom)
+    err = failed.cloud_import({"api_key": "once-access-id", "api_secret": "once-access-secret"})
+    assert err["ok"] is False
+    assert "once-access-secret" not in json.dumps(err)
+    assert redact_secrets("secret-abc leaked", "secret-abc") == "[redacted] leaked"
+
+
+def test_thermostat_plain_english_status_and_loopback_bridge() -> None:
+    raw = friendly_matter_error(ConnectionRefusedError("ws://127.0.0.1:5580/ws ConnectionRefusedError"))
+    assert raw == BRIDGE_MISSING_MSG
+    assert "ConnectionRefused" not in raw
+    assert "ws://" not in raw
+    assert friendly_matter_error("Ready to pair") == "Ready to pair"
+    empty = MatterThermostat(ThermostatConfig(enabled=False), backend=FakeMatter())
+    status = empty.get_status()
+    assert status["ok"] is False
+    assert "pair" in status["error"].lower()
+    assert "ConnectionRefused" not in json.dumps(status)
+    assert "ws://127.0.0.1:5580/ws ConnectionRefusedError" not in json.dumps(status)
+    snap = empty.summary()
+    assert snap["no_ip_needed"] is True
+    assert "pair" in snap["status_message"].lower() or snap["status_message"] == BRIDGE_MISSING_MSG
+    started = []
+
+    def popen(argv, **kwargs):
+        started.append(argv)
+        return type("Proc", (), {"pid": 99})()
+
+    result = start_matter_bridge(
+        binary="matter-server",
+        popen=popen,
+        reachable=lambda: False,
+        listen_address="127.0.0.1",
+        port=5580,
+    )
+    assert result["ok"] is True
+    assert started[0][0] == "matter-server"
+    assert "--listen-address" in started[0]
+    assert "127.0.0.1" in started[0]
+    assert "0.0.0.0" not in started[0]
+    assert "--port" in started[0] and "5580" in started[0]
+    banned = start_matter_bridge(listen_address="0.0.0.0", popen=popen, reachable=lambda: False)
+    assert banned["ok"] is False
+    already = start_matter_bridge(reachable=lambda: True, popen=popen)
+    assert already["ok"] is True
+    assert already.get("already_running") is True
+    thermo = MatterThermostat(ThermostatConfig(enabled=True), backend=FakeMatter())
+    bridged = thermo.start_bridge(binary="matter-server", popen=popen, reachable=lambda: False)
+    assert bridged["ok"] is True
+
+
+def test_handle_api_import_and_start_bridge_routes(tmp_path: Path) -> None:
+    home = LocalSmartHome(
+        SmartLights([], transport=FakeTuya(), config_path=tmp_path / "config.yaml"),
+        MatterThermostat(ThermostatConfig(enabled=False), backend=FakeMatter()),
+    )
+    scanned = home.handle_api("GET", "/api/smarthome/lights/scan", {})
+    assert scanned["ok"] is True
+    imported = home.handle_api(
+        "POST",
+        "/api/smarthome/lights/import-json",
+        {"id": "dev-a", "name": "A", "key": "hidden-key", "ip": "192.168.1.70"},
+    )
+    assert imported["ok"] is True
+    assert "hidden-key" not in json.dumps(imported)
+    cloud = home.handle_api(
+        "POST",
+        "/api/smarthome/lights/cloud-import",
+        {"api_key": "id", "api_secret": "secret-value"},
+    )
+    assert "secret-value" not in json.dumps(cloud)
+    status = home.handle_api("GET", "/api/smarthome/status", {})
+    assert "status_message" in status["thermostat"]
+    assert "ws://127.0.0.1:5580/ws ConnectionRefusedError" not in json.dumps(status)

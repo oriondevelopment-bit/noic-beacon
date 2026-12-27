@@ -13,6 +13,7 @@ import base64
 import ipaddress
 import json
 import logging
+import os
 import ssl
 import threading
 import time
@@ -435,6 +436,10 @@ def persist_tv_config(path: str | Path, cfg: TvConfig) -> dict[str, Any]:
     data["tv"] = tv
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    try:
+        os.chmod(config_path, 0o600)
+    except OSError:
+        logger.debug("could not chmod 600 %s", config_path)
     return data
 
 
@@ -885,7 +890,7 @@ class SamsungTVRemote:
         if not self.config.configured:
             return {
                 "ok": False,
-                "error": "No Samsung TV is configured. Say 'find my Samsung TV' or use Discover on the phone UI.",
+                "error": "No Samsung TV is configured. Say 'find my Samsung TV' or tap Scan for TV on the phone UI.",
             }
         if not is_lan_ip(self.config.ip):
             return {"ok": False, "error": "TV IP must be on the local LAN"}

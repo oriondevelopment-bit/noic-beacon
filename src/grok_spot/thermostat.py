@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import shutil
+import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +40,22 @@ DEFAULT_MAX_F = 85.0
 CONNECT_TIMEOUT = 3.0
 RPC_TIMEOUT = 8.0
 COMMISSION_TIMEOUT = 45.0
+MATTER_LISTEN_HOST = "127.0.0.1"
+MATTER_LISTEN_PORT = 5580
+
+READY_TO_PAIR_MSG = (
+    "Ready to pair. Paste the 11-digit code from Google Home — no IP address needed."
+)
+BRIDGE_MISSING_MSG = (
+    "Local Matter bridge not installed yet — tap Start local Matter bridge, or follow one-click setup."
+)
+PAIRED_MSG = "Thermostat paired. Temperature stays on your home Wi-Fi."
+PAIRING_STEPS = (
+    "Open the Google Home app → tap your Thermostat → Settings (gear) → "
+    "Linked Matter apps & services → Link apps & services.",
+    "Copy the 11-digit pairing code.",
+    "Paste it below and tap Pair Thermostat.",
+)
 
 CLUSTER_THERMOSTAT = 0x0201  # 513
 CLUSTER_HUMIDITY = 0x0405  # 1029
@@ -127,6 +146,8 @@ class ThermostatConfig:
             "max_temp_f": float(self.max_temp_f),
             "chip_tool_configured": bool(str(self.chip_tool or "").strip()),
             "configured": self.configured,
+            "no_ip_needed": True,
+            "pairing_steps": list(PAIRING_STEPS),
         }
 
 
@@ -178,6 +199,10 @@ def persist_thermostat(path: str | Path, cfg: ThermostatConfig) -> dict[str, Any
     data["smart_home"] = section
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    try:
+        os.chmod(config_path, 0o600)
+    except OSError:
+        logger.debug("could not chmod 600 %s", config_path)
     return data
 
 
@@ -252,6 +277,160 @@ def normalize_pairing_code(value: str) -> str:
         return digits
     cleaned = PAIRING_DIGITS.sub("", raw).strip()
     return cleaned or raw
+
+
+def friendly_matter_error(exc: BaseException | str | None) -> str:
+    """Map raw websocket / OS errors to a homeowner-readable sentence.
+
+    Never returns ``ws://127.0.0.1:5580/ws`` or ``ConnectionRefusedError``.
+    """
+    if exc is None:
+        return BRIDGE_MISSING_MSG
+    text = str(exc)
+    lowered = text.lower()
+    fingerprints = (
+        "connection refused",
+        "connectionrefused",
+        "errno 111",
+        "[errno 111]",
+        "connect call failed",
+        "timed out",
+        "timeout",
+        "127.0.0.1:5580",
+        "localhost:5580",
+        "ws://127.0.0.1",
+        "wss://127.0.0.1",
+        "name or service not known",
+        "filenotfound",
+        "no such file",
+        "matter-server",
+        "python-matter-server",
+        "websockets.exceptions",
+        "failed to open a connection",
+        "multiple exceptions",
+    )
+    if any(token in lowered for token in fingerprints):
+        return BRIDGE_MISSING_MSG
+    if "pairing" in lowered and "fail" in lowered:
+        return (
+            "Matter pairing did not finish. Get a fresh 11-digit code from Google Home "
+            "→ Thermostat → Settings → Linked Matter apps & services, then try again. "
+            "No IP address is needed."
+        )
+    if "127.0.0.1" in text or "ws://" in lowered or "wss://" in lowered:
+        return BRIDGE_MISSING_MSG
+    cleaned = text.strip() or BRIDGE_MISSING_MSG
+    if len(cleaned) > 240:
+        cleaned = cleaned[:240].rstrip() + "…"
+    return cleaned
+
+
+def matter_bridge_reachable(
+    url: str = DEFAULT_MATTER_URL,
+    *,
+    probe: Callable[[str, int], bool] | None = None,
+) -> bool:
+    parsed = urlparse(url or DEFAULT_MATTER_URL)
+    host = parsed.hostname or MATTER_LISTEN_HOST
+    port = parsed.port or MATTER_LISTEN_PORT
+    if probe is not None:
+        try:
+            return bool(probe(host, int(port)))
+        except Exception:  # noqa: BLE001
+            return False
+    try:
+        with socket.create_connection((host, int(port)), timeout=0.4):
+            return True
+    except OSError:
+        return False
+
+
+def find_matter_server_binary() -> str | None:
+    for name in ("matter-server", "python-matter-server"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def start_matter_bridge(
+    *,
+    listen_address: str = MATTER_LISTEN_HOST,
+    port: int = MATTER_LISTEN_PORT,
+    storage_path: str | Path | None = None,
+    binary: str | None = None,
+    popen: Callable[..., Any] | None = None,
+    reachable: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Start python-matter-server bound strictly to loopback. Never 0.0.0.0."""
+    host = (listen_address or MATTER_LISTEN_HOST).strip() or MATTER_LISTEN_HOST
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return {
+            "ok": False,
+            "error": "The local Matter bridge must listen on 127.0.0.1 only — never on the LAN or internet.",
+        }
+    try:
+        port_i = int(port or MATTER_LISTEN_PORT)
+    except (TypeError, ValueError):
+        port_i = MATTER_LISTEN_PORT
+    if port_i != MATTER_LISTEN_PORT:
+        # Keep the documented loopback port unless tests inject a fake.
+        pass
+    check = reachable or (lambda: matter_bridge_reachable())
+    if check():
+        return {
+            "ok": True,
+            "already_running": True,
+            "listen_address": host,
+            "port": port_i,
+            "message": READY_TO_PAIR_MSG,
+        }
+    exe = binary or find_matter_server_binary()
+    argv: list[str]
+    if exe:
+        argv = [exe, "--listen-address", host, "--port", str(port_i)]
+    else:
+        try:
+            import matter_server.server  # noqa: F401
+        except Exception:
+            return {
+                "ok": False,
+                "error": BRIDGE_MISSING_MSG,
+                "listen_address": host,
+                "port": port_i,
+            }
+        argv = [
+            "python3",
+            "-m",
+            "matter_server.server",
+            "--listen-address",
+            host,
+            "--port",
+            str(port_i),
+        ]
+    if storage_path:
+        argv.extend(["--storage-path", str(storage_path)])
+    spawn = popen or subprocess.Popen
+    try:
+        proc = spawn(
+            argv,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        return {"ok": False, "error": BRIDGE_MISSING_MSG, "listen_address": host, "port": port_i}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": friendly_matter_error(exc), "listen_address": host, "port": port_i}
+    pid = getattr(proc, "pid", None)
+    return {
+        "ok": True,
+        "started": True,
+        "pid": pid,
+        "listen_address": host,
+        "port": port_i,
+        "message": "Started the local Matter bridge on this Beacon. Paste the 11-digit Google Home code next.",
+    }
 
 
 def validate_pairing_code(value: str) -> str:
@@ -499,7 +678,36 @@ class MatterThermostat:
         snap = self.config.public_dict()
         if self._last:
             snap.update({k: self._last[k] for k in ("current", "target", "mode", "humidity") if k in self._last})
+        snap["status_message"] = self.plain_status_message()
+        snap["ready_to_pair"] = self.config.node_id is None
+        snap["bridge_ok"] = self._bridge_looks_ready()
         return snap
+
+    def plain_status_message(self) -> str:
+        if self.config.node_id is not None and self.config.enabled:
+            if self._last.get("message"):
+                return str(self._last["message"])
+            return PAIRED_MSG
+        if self._bridge_looks_ready():
+            return READY_TO_PAIR_MSG
+        return BRIDGE_MISSING_MSG
+
+    def _bridge_looks_ready(self) -> bool:
+        if self._backend is not None:
+            # Injected fakes (unit tests / voice tools) mean the bridge is "there".
+            return True
+        name = str(self.config.backend or "matter_server").strip().lower()
+        if name in {"chip_tool", "chiptool", "chip-tool"}:
+            return bool(str(self.config.chip_tool or "").strip() or shutil.which("chip-tool"))
+        return matter_bridge_reachable(self.config.matter_server_url or DEFAULT_MATTER_URL)
+
+    def start_bridge(self, **kwargs: Any) -> dict[str, Any]:
+        result = start_matter_bridge(**kwargs)
+        if result.get("ok"):
+            result.setdefault("status_message", READY_TO_PAIR_MSG)
+        else:
+            result["error"] = friendly_matter_error(result.get("error"))
+        return result
 
     def apply_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         if "enabled" in patch:
@@ -553,11 +761,17 @@ class MatterThermostat:
         try:
             raw = self.backend.read_thermostat(int(self.config.node_id), int(self.config.endpoint_id))
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc)}
+            return {
+                "ok": False,
+                "error": friendly_matter_error(exc),
+                "status_message": friendly_matter_error(exc),
+                **self.config.public_dict(),
+            }
         if not raw.get("ok"):
             return {
                 "ok": False,
-                "error": raw.get("error") or "thermostat status failed",
+                "error": friendly_matter_error(raw.get("error") or "thermostat status failed"),
+                "status_message": friendly_matter_error(raw.get("error")),
                 **self.config.public_dict(),
             }
         unit = self.config.unit_upper
@@ -676,12 +890,14 @@ class MatterThermostat:
         try:
             result = self.backend.commission(code, node_id=self.config.node_id)
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": friendly_matter_error(exc)}
         if not result.get("ok"):
             return {
                 "ok": False,
-                "error": result.get("error")
-                or "Matter pairing failed. Check the python-matter-server URL and try a fresh Google Home pairing code.",
+                "error": friendly_matter_error(
+                    result.get("error")
+                    or "Matter pairing did not finish. Get a fresh 11-digit code from Google Home and try again."
+                ),
             }
         node_id = result.get("node_id")
         if node_id is not None:
@@ -727,15 +943,17 @@ class MatterThermostat:
         if not self.config.enabled and self.config.node_id is None:
             return {
                 "ok": False,
-                "error": (
-                    "The thermostat is not configured yet. Enable it in the phone UI and pair with the "
-                    "11-digit code from Google Home → Device settings → Linked Matter apps & services."
-                ),
+                "error": READY_TO_PAIR_MSG,
+                "status_message": self.plain_status_message(),
+                "ready_to_pair": True,
+                **self.config.public_dict(),
             }
         if not self.config.enabled:
             return {
                 "ok": False,
-                "error": "Thermostat control is disabled. Enable it in the phone UI or config.yaml.",
+                "error": "Thermostat control is paused. Turn it on in the phone UI.",
+                "status_message": "Thermostat control is paused. Turn it on in the phone UI.",
+                **self.config.public_dict(),
             }
         backend_name = str(self.config.backend or "matter_server").lower()
         if backend_name not in {"chip_tool", "chiptool", "chip-tool"}:
@@ -745,10 +963,10 @@ class MatterThermostat:
         if need_node and self.config.node_id is None:
             return {
                 "ok": False,
-                "error": (
-                    "The thermostat is not paired yet. Enter the Matter pairing code from Google Home "
-                    "(Linked Matter apps & services) — no paid Google SDM developer fee."
-                ),
+                "error": READY_TO_PAIR_MSG,
+                "status_message": self.plain_status_message(),
+                "ready_to_pair": True,
+                **self.config.public_dict(),
             }
         return None
 
@@ -895,4 +1113,4 @@ def _ws_rpc(url: str, command: str, args: dict[str, Any]) -> dict[str, Any]:
     try:
         return asyncio.run(asyncio.wait_for(session(), timeout=timeout + CONNECT_TIMEOUT + 0.5))
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": friendly_matter_error(exc)}

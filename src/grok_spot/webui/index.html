@@ -59,7 +59,7 @@
 
   <section class="card" id="tv-card">
     <h2>TV Remote</h2>
-    <p class="muted">Samsung Tizen on this Wi-Fi. LOCAL ONLY — no hub, no streaming on Beacon.</p>
+    <p class="muted">Samsung Tizen on this Wi-Fi. LOCAL ONLY — no hub, no streaming on Beacon. No IP address needed.</p>
     <div class="row">
       <span class="k">TV</span>
       <span id="tv-state" class="v">not configured</span>
@@ -68,18 +68,25 @@
       <span class="k">Pairing</span>
       <span id="tv-pair" class="v">—</span>
     </div>
-    <label>IP
-      <input id="tv-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="192.168.x.x">
-    </label>
-    <label>MAC (Wake-on-LAN)
-      <input id="tv-mac" type="text" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF">
-    </label>
+    <p class="lead">Tap <strong>Scan for TV</strong>, tap your TV below, then press <strong>Allow</strong> on the TV remote.</p>
     <div class="actions">
-      <button type="button" id="tv-discover">Discover</button>
-      <button type="button" id="tv-save">Save</button>
+      <button type="button" id="tv-discover" class="hero primary">Scan for TV</button>
       <button type="button" id="tv-pair-btn" class="primary">Pair</button>
     </div>
+    <div id="tv-scan-cards" class="scan-cards"></div>
     <pre id="tv-discover-out" class="muted"></pre>
+    <details id="tv-advanced">
+      <summary>Advanced: enter TV IP manually</summary>
+      <label>IP
+        <input id="tv-ip" type="text" inputmode="decimal" autocomplete="off" placeholder="192.168.x.x">
+      </label>
+      <label>MAC (Wake-on-LAN)
+        <input id="tv-mac" type="text" autocomplete="off" placeholder="AA:BB:CC:DD:EE:FF">
+      </label>
+      <div class="actions">
+        <button type="button" id="tv-save">Save</button>
+      </div>
+    </details>
     <div class="toggles tv-power">
       <button type="button" id="tv-on">Power on</button>
       <button type="button" id="tv-off">Power off</button>
@@ -118,30 +125,84 @@
 
   <section class="card" id="smarthome-card">
     <h2>Smart Home</h2>
-    <p class="muted">SmartLife / Tuya lights and a Matter thermostat on this Wi-Fi. LOCAL ONLY — no hub, no Google SDM fee.</p>
+    <p class="muted">SmartLife / Tuya lights and a Matter thermostat on this Wi-Fi. LOCAL ONLY — no hub, no Google SDM fee. No IP addresses needed.</p>
+
+    <h3>Lights</h3>
+    <p class="lead">Tap <strong>Scan Wi-Fi</strong> to automatically find SmartLife bulbs on your home Wi-Fi — no IP addresses needed.</p>
     <div class="row">
       <span class="k">Lights</span>
       <span id="sh-lights-state" class="v">none configured</span>
     </div>
-    <ul id="sh-lights" class="peers"></ul>
-    <div class="actions sh-add">
-      <input id="sh-light-name" type="text" placeholder="Living Room Light" autocomplete="off">
-      <input id="sh-light-room" type="text" placeholder="Room" autocomplete="off">
-    </div>
-    <div class="actions sh-add">
-      <input id="sh-light-ip" type="text" inputmode="decimal" placeholder="192.168.x.x" autocomplete="off">
-      <input id="sh-light-device" type="text" placeholder="Tuya device id" autocomplete="off">
-    </div>
-    <label>Local key (stays on this device)
-      <input id="sh-light-key" type="password" autocomplete="off" placeholder="from tinytuya wizard">
-    </label>
     <div class="actions">
-      <button type="button" id="sh-light-add" class="primary">Add SmartLife Light</button>
-      <button type="button" id="sh-light-scan">Scan LAN</button>
+      <button type="button" id="sh-light-scan" class="hero primary">Scan Wi-Fi</button>
     </div>
+    <div id="sh-scan-cards" class="scan-cards"></div>
     <pre id="sh-scan-out" class="muted"></pre>
+    <ul id="sh-lights" class="peers"></ul>
+
+    <div class="panel" id="sh-key-import">
+      <h4>1-step SmartLife key import</h4>
+      <p class="muted">Do this once. We save each bulb’s local key on this Beacon (<code>chmod 600</code>), then throw away the cloud login. After that, lights stay LOCAL ONLY.</p>
+      <label class="file drop" id="sh-json-drop">Drop devices.json here, or pick a file
+        <input id="sh-devices-json" type="file" accept="application/json,.json">
+      </label>
+      <div class="actions">
+        <button type="button" id="sh-open-cloud">Or paste SmartLife credentials once</button>
+      </div>
+      <p id="sh-import-msg" class="muted"></p>
+    </div>
+
+    <div id="sh-cloud-panel" class="panel hidden">
+      <h4>One-time SmartLife login (3 steps)</h4>
+      <ol class="guide">
+        <li>On a computer, open the Tuya / SmartLife IoT platform and copy the project <strong>Access ID</strong> and <strong>Access Secret</strong>.</li>
+        <li>Paste them below. We use them once to fetch every bulb’s local key, then discard them — they are never saved.</li>
+        <li>Tap <strong>Fetch local keys</strong>. From that moment on, control is 100% local on your home Wi-Fi.</li>
+      </ol>
+      <label>Access ID (used once, never saved)
+        <input id="sh-cloud-key" type="password" autocomplete="off">
+      </label>
+      <label>Access Secret (used once, never saved)
+        <input id="sh-cloud-secret" type="password" autocomplete="off">
+      </label>
+      <label>Region
+        <select id="sh-cloud-region">
+          <option value="us" selected>United States</option>
+          <option value="eu">Europe</option>
+          <option value="cn">China</option>
+          <option value="in">India</option>
+          <option value="us-e">US East</option>
+          <option value="eu-w">EU West</option>
+          <option value="we">Western Europe</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button type="button" id="sh-cloud-fetch" class="primary">Fetch local keys</button>
+        <button type="button" id="sh-cloud-cancel">Cancel</button>
+      </div>
+      <p id="sh-cloud-msg" class="muted"></p>
+    </div>
+
+    <details id="sh-light-advanced">
+      <summary>Advanced: manual light entry</summary>
+      <div class="actions sh-add">
+        <input id="sh-light-name" type="text" placeholder="Living Room Light" autocomplete="off">
+        <input id="sh-light-room" type="text" placeholder="Room" autocomplete="off">
+      </div>
+      <div class="actions sh-add">
+        <input id="sh-light-ip" type="text" inputmode="decimal" placeholder="192.168.x.x" autocomplete="off">
+        <input id="sh-light-device" type="text" placeholder="Tuya device id" autocomplete="off">
+      </div>
+      <label>Local key (stays on this device)
+        <input id="sh-light-key" type="password" autocomplete="off" placeholder="local key">
+      </label>
+      <div class="actions">
+        <button type="button" id="sh-light-add" class="primary">Add SmartLife Light</button>
+      </div>
+    </details>
 
     <h3>Thermostat</h3>
+    <p class="lead">A Matter thermostat (including Google Nest) never needs an IP address. Pair with the 11-digit code from Google Home.</p>
     <div class="row">
       <span class="k">Now</span>
       <span id="sh-therm-current" class="v">—</span>
@@ -164,11 +225,17 @@
       <button type="button" id="sh-mode-auto" class="toggle">Auto</button>
       <button type="button" id="sh-mode-off" class="toggle">Off</button>
     </div>
+    <ol class="guide" id="sh-therm-guide">
+      <li>Open the <strong>Google Home</strong> app → tap your <strong>Thermostat</strong> → <strong>Settings</strong> (gear) → <strong>Linked Matter apps &amp; services</strong> → <strong>Link apps &amp; services</strong>.</li>
+      <li>Copy the <strong>11-digit pairing code</strong>.</li>
+      <li>Paste it below and tap <strong>Pair Thermostat</strong>.</li>
+    </ol>
     <label>Matter pairing code
       <input id="sh-pair-code" type="text" inputmode="numeric" autocomplete="off" placeholder="11-digit Google Home code">
     </label>
     <div class="actions">
-      <button type="button" id="sh-therm-pair" class="primary">Pair Matter</button>
+      <button type="button" id="sh-therm-pair" class="primary">Pair Thermostat</button>
+      <button type="button" id="sh-therm-bridge">Start local Matter bridge</button>
       <button type="button" id="sh-therm-refresh">Refresh</button>
     </div>
     <p id="sh-therm-msg" class="muted"></p>
