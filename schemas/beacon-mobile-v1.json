@@ -78,7 +78,11 @@
         "samsung_tv",
         "smartlife_lights",
         "matter_nest",
-        "display"
+        "display",
+        "ota",
+        "reminders",
+        "find_device",
+        "checkin"
       ]
     },
     "PrivacyBanner": {
@@ -403,6 +407,74 @@
         }
       ]
     },
+    "OtaModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "pullOnly": { "type": "boolean", "const": true },
+            "inboundPorts": { "type": "boolean", "const": false },
+            "autoUpdate": { "type": "boolean" },
+            "signed": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "RemindersModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "localPersistence": { "type": "boolean" },
+            "spoken": { "type": "boolean" },
+            "onScreenCard": { "type": "boolean" },
+            "hardwareRefresh": { "type": "boolean" }
+          }
+        }
+      ]
+    },
+    "FindDeviceModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "deviceCount": { "type": "integer", "minimum": 0 },
+            "methods": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["webhook", "ntfy", "pushover", "ring_webhook"] }
+            },
+            "noApplePassword": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "CheckinModule": {
+      "allOf": [
+        { "$ref": "#/$defs/ModuleMeta" },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "version": { "type": "string" },
+            "dnd": { "type": "boolean" },
+            "callerVideo": { "type": "boolean" },
+            "beaconCameraAvailable": { "type": "boolean" },
+            "twoWayAudio": { "type": "boolean" },
+            "privacyBanner": { "type": "string" },
+            "notes": { "type": "string" }
+          }
+        }
+      ]
+    },
     "ModulesObject": {
       "type": "object",
       "additionalProperties": false,
@@ -415,7 +487,11 @@
         "samsung_tv",
         "smartlife_lights",
         "matter_nest",
-        "display"
+        "display",
+        "ota",
+        "reminders",
+        "find_device",
+        "checkin"
       ],
       "properties": {
         "intercom": { "$ref": "#/$defs/IntercomModule" },
@@ -426,7 +502,11 @@
         "samsung_tv": { "$ref": "#/$defs/SamsungTvModule" },
         "smartlife_lights": { "$ref": "#/$defs/SmartlifeLightsModule" },
         "matter_nest": { "$ref": "#/$defs/MatterNestModule" },
-        "display": { "$ref": "#/$defs/DisplayModule" }
+        "display": { "$ref": "#/$defs/DisplayModule" },
+        "ota": { "$ref": "#/$defs/OtaModule" },
+        "reminders": { "$ref": "#/$defs/RemindersModule" },
+        "find_device": { "$ref": "#/$defs/FindDeviceModule" },
+        "checkin": { "$ref": "#/$defs/CheckinModule" }
       }
     },
     "ActiveSession": {

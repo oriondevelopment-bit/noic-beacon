@@ -187,6 +187,47 @@ pqe:
   backend: unconfigured
   plugin: null
 
+ota:
+  # Pull-only signed updates. The Beacon never opens inbound ports for OTA.
+  # Pin the Ed25519 public key from `python3 tools/sign_release.py generate-keypair`.
+  enabled: true
+  auto_update: true
+  check_hour: 3                  # quiet daily check, local time (boot also checks)
+  repo: oriondevelopment-bit/noic-beacon
+  manifest_url: https://github.com/oriondevelopment-bit/noic-beacon/releases/latest/download/manifest.json
+  public_key: ""                 # hex or base64; leave empty to fail closed until pinned
+  install_root: ""
+
+reminders:
+  enabled: true
+  hardware_refresh: true         # 1st of the month at 11:00 local — unplug 10 seconds
+  snooze_minutes: 12
+
+find_device:
+  # No Apple passwords. Each device uses webhook / ntfy / pushover / ring_webhook.
+  enabled: true
+  devices: []
+  # Example placeholders only — never commit real URLs, topics, or tokens:
+  # - name: Phone
+  #   kind: iphone
+  #   method: ntfy
+  #   topic: ""
+  # - name: Tablet
+  #   kind: ipad
+  #   method: webhook
+  #   url: ""
+
+checkin:
+  # Family Check-In. Caller video paints the 480×480 screen. Beacon camera is
+  # automatic when /dev/video* exists (not on 1st-gen Echo Spot TECHO5 v1).
+  enabled: true
+  require_answer: true
+  auto_answer: false             # if true, 5-second chime + on-screen warning then answer
+  auto_answer_seconds: 5
+  dnd: false
+  pin: ""
+  callers: []
+
 usage:
   # Local session-minute estimate + calendar reset. Not billed xAI usage.
   allowance_minutes: 300

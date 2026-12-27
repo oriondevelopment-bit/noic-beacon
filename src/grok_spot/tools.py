@@ -46,6 +46,9 @@ class ToolRegistry:
         enable_x_search: bool = False,
         people: PeopleStore | None = None,
         speaker_id: Any | None = None,
+        reminders: Any | None = None,
+        find_device: Any | None = None,
+        checkin: Any | None = None,
     ):
         self.memory = memory
         self.tasks = tasks
@@ -55,6 +58,9 @@ class ToolRegistry:
         self.smart_home = smart_home
         self.people = people
         self.speaker_id = speaker_id
+        self.reminders = reminders
+        self.find_device = find_device
+        self.checkin = checkin
         self.enable_web_search = enable_web_search
         self.enable_x_search = enable_x_search
         self._handlers: dict[str, ToolHandler] = {}
@@ -82,12 +88,11 @@ class ToolRegistry:
                 ),
                 "cancel_timer": lambda args: self.tasks.cancel_timer(args["timer_id_or_label"]),
                 "list_timers": lambda args: {"timers": self.tasks.list_timers()},
-                "add_reminder": lambda args: self.tasks.add_reminder(
-                    text=str(args["text"]),
-                    due_at_iso=str(args["due_at_iso"]),
-                ),
-                "list_reminders": lambda args: {"reminders": self.tasks.list_reminders()},
-                "complete_reminder": lambda args: self.tasks.complete_reminder(int(args["reminder_id"])),
+                "add_reminder": lambda args: self._add_reminder(args),
+                "list_reminders": lambda args: self._list_reminders(args),
+                "complete_reminder": lambda args: self._complete_reminder(args),
+                "snooze_reminder": lambda args: self._snooze_reminder(args),
+                "delete_reminder": lambda args: self._delete_reminder(args),
                 "add_todo": lambda args: self.tasks.add_todo(
                     text=str(args["text"]),
                     person_name=args.get("person_name"),
@@ -102,6 +107,7 @@ class ToolRegistry:
                 "forget_person_detail": lambda args: self._forget_person_detail(args),
                 "forget_voiceprint": lambda args: self._forget_voiceprint(args),
                 "delete_person_folder": lambda args: self._delete_person_folder(args),
+                "find_device": lambda args: self._find_device(args),
             }
         )
         if self.ha is not None:
@@ -253,20 +259,69 @@ class ToolRegistry:
             function_tool("list_timers", "List active timers.", _schema({})),
             function_tool(
                 "add_reminder",
-                "Create a reminder due at an ISO-8601 timestamp.",
+                "Create a one-off or repeating reminder (pills, blood pressure, calling family). Use schedule_kind daily, weekdays, weekly, or monthly plus a local hour and minute. One-off reminders may use due_at_iso.",
                 _schema(
                     {
-                        "text": {"type": "string"},
-                        "due_at_iso": {"type": "string"},
+                        "text": {"type": "string", "description": "What to say when the reminder fires"},
+                        "due_at_iso": {"type": "string", "description": "ISO-8601 time for a one-off reminder"},
+                        "title": {"type": "string"},
+                        "schedule_kind": {
+                            "type": "string",
+                            "description": "once, daily, weekdays, weekly, or monthly",
+                        },
+                        "hour": {"type": "integer", "description": "Local hour 0-23"},
+                        "minute": {"type": "integer"},
+                        "weekdays": {
+                            "type": "string",
+                            "description": "Comma-separated weekdays (monday, friday) or 'weekdays'",
+                        },
+                        "day": {"type": "integer", "description": "Day of month for monthly reminders"},
+                        "preset": {
+                            "type": "string",
+                            "description": "pills, blood_pressure, or call_family",
+                        },
                     },
-                    ["text", "due_at_iso"],
+                    ["text"],
                 ),
             ),
-            function_tool("list_reminders", "List open reminders.", _schema({})),
+            function_tool("list_reminders", "List reminders, including the next fire time.", _schema({})),
             function_tool(
                 "complete_reminder",
-                "Mark a reminder complete.",
-                _schema({"reminder_id": {"type": "integer"}}, ["reminder_id"]),
+                "Mark a reminder done (for example the person said they took their pills).",
+                _schema(
+                    {
+                        "reminder_id": {"type": "string", "description": "Reminder id or title"},
+                    },
+                    ["reminder_id"],
+                ),
+            ),
+            function_tool(
+                "snooze_reminder",
+                "Snooze a ringing reminder by a few minutes (default 12).",
+                _schema(
+                    {
+                        "reminder_id": {"type": "string"},
+                        "minutes": {"type": "integer"},
+                    },
+                    ["reminder_id"],
+                ),
+            ),
+            function_tool(
+                "delete_reminder",
+                "Delete a reminder, or turn off the built-in monthly hardware refresh.",
+                _schema({"reminder_id": {"type": "string"}}, ["reminder_id"]),
+            ),
+            function_tool(
+                "find_device",
+                "Ring or ping a phone or tablet (Where's my phone? Find my iPhone. Find my iPad) using the family's configured webhook, ntfy, or Pushover alert — never by scraping an Apple password.",
+                _schema(
+                    {
+                        "device": {
+                            "type": "string",
+                            "description": "phone, iphone, ipad, tablet, or a configured device name",
+                        }
+                    }
+                ),
             ),
             function_tool(
                 "add_todo",
@@ -715,3 +770,70 @@ class ToolRegistry:
         if self.speaker_id is not None and getattr(self.speaker_id, "active_slug", None) == profile.slug:
             self.speaker_id.active_slug = None
         return people.delete_person(profile.slug)
+
+    def _add_reminder(self, args: dict[str, Any]) -> Any:
+        if self.reminders is not None:
+            schedule = args.get("schedule") if isinstance(args.get("schedule"), dict) else {}
+            if args.get("schedule_kind") or args.get("kind"):
+                schedule = dict(schedule)
+                schedule["kind"] = args.get("schedule_kind") or args.get("kind")
+            for key in ("hour", "minute", "time", "weekdays", "weekday", "day"):
+                if args.get(key) is not None:
+                    schedule[key] = args[key]
+            return self.reminders.add(
+                str(args.get("text") or ""),
+                title=args.get("title"),
+                due_at_iso=args.get("due_at_iso") or args.get("due_at"),
+                schedule=schedule or None,
+                preset=args.get("preset"),
+            )
+        due = args.get("due_at_iso") or args.get("due_at")
+        if not due:
+            return {"ok": False, "error": "due_at_iso is required"}
+        return self.tasks.add_reminder(text=str(args.get("text") or ""), due_at_iso=str(due))
+
+    def _list_reminders(self, args: dict[str, Any]) -> Any:
+        if self.reminders is not None:
+            return {"reminders": self.reminders.list_reminders(include_disabled=False, include_done=False)}
+        return {"reminders": self.tasks.list_reminders()}
+
+    def _complete_reminder(self, args: dict[str, Any]) -> Any:
+        ident = args.get("reminder_id") if args.get("reminder_id") is not None else args.get("id")
+        if ident is None:
+            firing = self.reminders.firing() if self.reminders is not None else []
+            if len(firing) == 1:
+                ident = firing[0]["id"]
+        if ident is None:
+            return {"ok": False, "error": "reminder_id is required"}
+        if self.reminders is not None:
+            return self.reminders.complete(ident)
+        return self.tasks.complete_reminder(int(ident))
+
+    def _snooze_reminder(self, args: dict[str, Any]) -> Any:
+        if self.reminders is None:
+            return {"ok": False, "error": "snooze is not available"}
+        ident = args.get("reminder_id") if args.get("reminder_id") is not None else args.get("id")
+        if ident is None:
+            firing = self.reminders.firing()
+            if len(firing) == 1:
+                ident = firing[0]["id"]
+        if ident is None:
+            return {"ok": False, "error": "reminder_id is required"}
+        return self.reminders.snooze(ident, args.get("minutes"))
+
+    def _delete_reminder(self, args: dict[str, Any]) -> Any:
+        if self.reminders is None:
+            return {"ok": False, "error": "delete reminder is not available"}
+        ident = args.get("reminder_id") if args.get("reminder_id") is not None else args.get("id")
+        if ident is None:
+            return {"ok": False, "error": "reminder_id is required"}
+        return self.reminders.delete(ident)
+
+    def _find_device(self, args: dict[str, Any]) -> Any:
+        if self.find_device is None:
+            return {
+                "ok": False,
+                "error": "Find My Devices is not set up yet. Add a Phone or Tablet on the companion page.",
+            }
+        query = args.get("device") or args.get("name") or args.get("query")
+        return self.find_device.ping(query)

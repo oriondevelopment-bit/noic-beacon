@@ -38,6 +38,11 @@ class WebUIContext:
     handle_tv: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
     handle_smarthome: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
     people_dispatch: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
+    handle_ota: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
+    handle_reminders: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
+    handle_find_device: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
+    handle_checkin: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
+    handle_checkin_ws: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None
     mobile: Any | None = None
 
 
@@ -182,4 +187,23 @@ def handle_api(
         if not ctx.people_dispatch:
             return 501, {"ok": False, "error": "people folders are not wired"}
         return ctx.people_dispatch(method, route, body)
+    if route == "/api/ota" or route.startswith("/api/ota/"):
+        if not ctx.handle_ota:
+            return 501, {"ok": False, "error": "OTA is not wired"}
+        try:
+            return 200, ctx.handle_ota(method, route, body)
+        except Exception as exc:  # noqa: BLE001
+            return 200, {"ok": False, "error": str(exc)}
+    if route == "/api/reminders" or route.startswith("/api/reminders/"):
+        if not ctx.handle_reminders:
+            return 501, {"ok": False, "error": "reminders are not wired"}
+        return ctx.handle_reminders(method, route, body)
+    if route in {"/api/find-device", "/api/find_device"} or route.startswith("/api/find-device/") or route.startswith("/api/find_device/"):
+        if not ctx.handle_find_device:
+            return 501, {"ok": False, "error": "Find My Devices is not wired"}
+        return ctx.handle_find_device(method, route, body)
+    if route == "/api/checkin" or route.startswith("/api/checkin/"):
+        if not ctx.handle_checkin:
+            return 501, {"ok": False, "error": "Family Check-In is not wired"}
+        return ctx.handle_checkin(method, route, body)
     return None

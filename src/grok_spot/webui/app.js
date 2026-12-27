@@ -81,6 +81,8 @@ function applyStatus(snap) {
   setToggle($("intercom"), inter.enabled !== false, "Intercom on", "Intercom off");
   applyTv(snap.tv || {});
   applySmartHome(snap.smart_home || {});
+  applyOta(snap.ota || {});
+  applyCheckin(snap.checkin || {});
   const usage = snap.usage || {};
   const remain = usage.remaining_minutes;
   $("usage-label").textContent = remain == null ? "—" : `${Math.round(remain)} min left`;
@@ -152,6 +154,95 @@ function applySmartHome(home) {
   if (msg && document.activeElement !== $("sh-pair-code")) {
     $("sh-therm-msg").textContent = msg;
   }
+}
+
+function applyOta(ota) {
+  if (!$("ota-version")) return;
+  $("ota-version").textContent = ota.current_version || "—";
+  $("ota-last").textContent = ota.last_check || "not yet";
+  const avail = ota.available;
+  const rollback = ota.rollback;
+  if (avail && avail.version) $("ota-state").textContent = `update ${avail.version} ready`;
+  else if (ota.pending && ota.pending.version) $("ota-state").textContent = `installed ${ota.pending.version}, confirming`;
+  else if (rollback && rollback.rolled_back_to) $("ota-state").textContent = `rolled back to ${rollback.rolled_back_to}`;
+  else $("ota-state").textContent = ota.last_result || (ota.enabled === false ? "off" : "up to date");
+  setToggle($("ota-auto"), ota.auto_update !== false, "Auto-update on", "Auto-update off");
+  if (ota.last_error) $("ota-msg").textContent = ota.last_error;
+}
+
+function applyReminders(data) {
+  const ul = $("reminder-list");
+  if (!ul) return;
+  const items = (data && data.reminders) || [];
+  ul.innerHTML = "";
+  if (!items.length) {
+    ul.innerHTML = '<li class="muted">No reminders yet — try Pills, Blood pressure, or Call family</li>';
+  } else {
+    items.forEach((item) => {
+      const li = document.createElement("li");
+      const when = item.next_fire_at ? String(item.next_fire_at).replace("T", " ").slice(0, 16) : "";
+      const firing = item.status === "firing";
+      li.innerHTML = `
+        <div class="row">
+          <span>${escapeHtml(item.title || item.text)}</span>
+          <span class="tag">${firing ? "now" : escapeHtml(item.schedule_kind || "")}</span>
+        </div>
+        <div class="muted">${escapeHtml(item.text || "")}${when ? " · next " + escapeHtml(when) : ""}</div>
+        <div class="toggles">
+          ${firing ? `<button type="button" data-rem="${item.id}" data-rem-act="complete">I took them / Done</button>
+          <button type="button" data-rem="${item.id}" data-rem-act="snooze">Snooze 12 min</button>` : ""}
+          <button type="button" data-rem="${item.id}" data-rem-act="toggle">${item.enabled === false ? "Enable" : "Pause"}</button>
+          <button type="button" data-rem="${item.id}" data-rem-act="delete">Delete</button>
+        </div>`;
+      ul.appendChild(li);
+    });
+  }
+  const hw = data && (data.hardware_refresh_enabled || (data.hardware_refresh && data.hardware_refresh.enabled));
+  if ($("hw-refresh")) setToggle($("hw-refresh"), hw !== false, "Monthly hardware refresh on", "Monthly hardware refresh off");
+}
+
+function applyFind(data) {
+  const ul = $("find-list");
+  if (!ul) return;
+  const devices = (data && data.devices) || [];
+  ul.innerHTML = "";
+  if (!devices.length) {
+    ul.innerHTML = '<li class="muted">No phones or tablets yet</li>';
+    return;
+  }
+  devices.forEach((dev) => {
+    const li = document.createElement("li");
+    li.innerHTML = `
+      <div class="row">
+        <span>${escapeHtml(dev.name)}</span>
+        <span class="tag">${escapeHtml(dev.kind)} · ${escapeHtml(dev.method)}</span>
+      </div>
+      <div class="toggles">
+        <button type="button" class="primary" data-find="${dev.id}" data-find-act="ping">Ring / Ping Now</button>
+        <button type="button" data-find="${dev.id}" data-find-act="delete">Remove</button>
+      </div>`;
+    ul.appendChild(li);
+  });
+}
+
+function applyCheckin(data) {
+  if (!$("checkin-cam")) return;
+  const cam = data.beacon_camera_available === true;
+  $("checkin-cam").textContent = cam ? "available" : "not on this OS";
+  $("checkin-cam-note").textContent = data.camera_note || "";
+  setToggle($("checkin-dnd"), !!data.dnd, "Do Not Disturb on", "Do Not Disturb off");
+  setToggle($("checkin-auto"), !!data.auto_answer, "Family auto-answer", "Ask before answering");
+  const session = data.session;
+  $("checkin-state").textContent = session ? `${session.caller_name || "Family"} · ${session.state}` : "idle";
+  const ul = $("checkin-callers");
+  ul.innerHTML = "";
+  const callers = data.callers || [];
+  if (!callers.length) ul.innerHTML = '<li class="muted">No approved family yet</li>';
+  callers.forEach((c) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<div class="row"><span>${escapeHtml(c.name)}</span><button type="button" data-caller="${c.id}">Remove</button></div>`;
+    ul.appendChild(li);
+  });
 }
 
 function escapeHtml(value) {
@@ -630,6 +721,133 @@ function bind() {
     closePerson();
     await loadPeople();
   });
+  $("ota-auto").addEventListener("click", async () => {
+    const on = $("ota-auto").dataset.on !== "1";
+    await sendJSON("/api/ota/config", { auto_update: on });
+    await loadOta();
+  });
+  $("ota-check").addEventListener("click", async () => {
+    $("ota-msg").textContent = "Checking for a signed update…";
+    const data = await sendJSON("/api/ota/check", {});
+    $("ota-msg").textContent = data.update_available
+      ? `Update ${data.manifest && data.manifest.version} is ready.`
+      : (data.error || data.last_result || "Already up to date.");
+    applyOta(data);
+  });
+  $("ota-apply").addEventListener("click", async () => {
+    $("ota-msg").textContent = "Installing signed update…";
+    const data = await sendJSON("/api/ota/apply", {});
+    $("ota-msg").textContent = data.message || data.error || "";
+    applyOta(data);
+  });
+  $("hw-refresh").addEventListener("click", async () => {
+    const on = $("hw-refresh").dataset.on !== "1";
+    await sendJSON("/api/reminders/hardware-refresh", { enabled: on });
+    await loadReminders();
+  });
+  $("reminder-presets").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-preset]");
+    if (!btn) return;
+    await sendJSON("/api/reminders", { preset: btn.getAttribute("data-preset") });
+    await loadReminders();
+  });
+  $("reminder-add").addEventListener("click", async () => {
+    const text = $("reminder-text").value.trim();
+    if (!text) return;
+    await sendJSON("/api/reminders", {
+      text,
+      schedule: {
+        kind: $("reminder-kind").value,
+        hour: Number($("reminder-hour").value || 8),
+        minute: Number($("reminder-minute").value || 0),
+      },
+    });
+    $("reminder-text").value = "";
+    await loadReminders();
+  });
+  $("reminder-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-rem]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-rem");
+    const act = btn.getAttribute("data-rem-act");
+    if (act === "complete") await sendJSON(`/api/reminders/${encodeURIComponent(id)}/complete`, {});
+    if (act === "snooze") await sendJSON(`/api/reminders/${encodeURIComponent(id)}/snooze`, { minutes: 12 });
+    if (act === "toggle") {
+      const pause = btn.textContent === "Pause";
+      await sendJSON(`/api/reminders/${encodeURIComponent(id)}`, { enabled: !pause });
+    }
+    if (act === "delete") await sendJSON(`/api/reminders/${encodeURIComponent(id)}`, {}, "DELETE");
+    await loadReminders();
+  });
+  $("find-save").addEventListener("click", async () => {
+    const name = $("find-name").value.trim() || "Phone";
+    const method = $("find-method").value;
+    const urlOrTopic = $("find-url").value.trim();
+    const payload = { name, kind: $("find-kind").value, method };
+    if (method === "ntfy") payload.topic = urlOrTopic;
+    else payload.url = urlOrTopic;
+    const data = await sendJSON("/api/find-device", payload);
+    $("find-msg").textContent = data.ok ? "Saved. Tap Ring / Ping Now to test." : (data.error || "save failed");
+    await loadFind();
+  });
+  $("find-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-find]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-find");
+    const act = btn.getAttribute("data-find-act");
+    if (act === "ping") {
+      const data = await sendJSON(`/api/find-device/${encodeURIComponent(id)}/ping`, {});
+      $("find-msg").textContent = data.message || data.error || "";
+    }
+    if (act === "delete") await sendJSON(`/api/find-device/${encodeURIComponent(id)}`, {}, "DELETE");
+    await loadFind();
+  });
+  $("checkin-dnd").addEventListener("click", async () => {
+    const on = $("checkin-dnd").dataset.on !== "1";
+    await sendJSON("/api/checkin/dnd", { dnd: on });
+    await loadCheckin();
+  });
+  $("checkin-auto").addEventListener("click", async () => {
+    const auto = $("checkin-auto").dataset.on !== "1";
+    await sendJSON("/api/checkin/config", { auto_answer: auto, require_answer: !auto });
+    await loadCheckin();
+  });
+  $("checkin-answer").addEventListener("click", () => sendJSON("/api/checkin/answer", {}).then(loadCheckin));
+  $("checkin-end").addEventListener("click", () => sendJSON("/api/checkin/end", {}).then(loadCheckin));
+  $("checkin-add-caller").addEventListener("click", async () => {
+    const name = $("checkin-caller-name").value.trim();
+    if (!name) return;
+    const data = await sendJSON("/api/checkin/callers", { name });
+    $("checkin-caller-name").value = "";
+    $("checkin-msg").textContent = data.token ? `Saved. Token: ${data.token}` : (data.error || "saved");
+    await loadCheckin();
+  });
+  $("checkin-callers").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-caller]");
+    if (!btn) return;
+    await sendJSON(`/api/checkin/callers/${encodeURIComponent(btn.getAttribute("data-caller"))}`, {}, "DELETE");
+    await loadCheckin();
+  });
+}
+
+async function loadOta() {
+  const data = await getJSON("/api/ota/status");
+  applyOta(data);
+}
+
+async function loadReminders() {
+  const data = await getJSON("/api/reminders");
+  applyReminders(data);
+}
+
+async function loadFind() {
+  const data = await getJSON("/api/find-device");
+  applyFind(data);
+}
+
+async function loadCheckin() {
+  const data = await getJSON("/api/checkin");
+  applyCheckin(data);
 }
 
 async function loadSmartHome() {
@@ -644,6 +862,14 @@ refresh();
 loadMemory();
 loadPeople();
 loadSmartHome();
+loadOta();
+loadReminders();
+loadFind();
+loadCheckin();
 setInterval(refresh, 4000);
 setInterval(loadPeople, 8000);
 setInterval(loadSmartHome, 8000);
+setInterval(loadReminders, 8000);
+setInterval(loadOta, 30000);
+setInterval(loadFind, 15000);
+setInterval(loadCheckin, 4000);

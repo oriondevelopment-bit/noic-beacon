@@ -51,6 +51,10 @@ MODULES = (
     "smartlife_lights",
     "matter_nest",
     "display",
+    "ota",
+    "reminders",
+    "find_device",
+    "checkin",
 )
 
 PRIVACY_BANNERS = (None, "REMOTE VIEW", "LIVE LISTEN", "INTERCOM")
@@ -361,6 +365,13 @@ class ModuleHooks:
     intercom_enabled: bool = True
     display_brightness: int = BRIGHTNESS_DEFAULT
     display_circular: bool = True
+    ota_enabled: bool = True
+    ota_auto_update: bool = True
+    reminders_enabled: bool = True
+    find_device_count: int = 0
+    checkin_enabled: bool = True
+    checkin_dnd: bool = False
+    beacon_camera_available: bool = False
 
 
 class MobileCommandRouter:
@@ -666,6 +677,39 @@ class MobileRuntime:
                     "circular": bool(hooks.display_circular),
                     "brightnessPct": brightness_to_pct(hooks.display_brightness),
                 },
+                "ota": {
+                    "enabled": bool(hooks.ota_enabled),
+                    "version": MODULE_VERSION,
+                    "pullOnly": True,
+                    "inboundPorts": False,
+                    "autoUpdate": bool(hooks.ota_auto_update),
+                    "signed": True,
+                },
+                "reminders": {
+                    "enabled": bool(hooks.reminders_enabled),
+                    "version": MODULE_VERSION,
+                    "localPersistence": True,
+                    "spoken": True,
+                    "onScreenCard": True,
+                    "hardwareRefresh": True,
+                },
+                "find_device": {
+                    "enabled": True,
+                    "version": MODULE_VERSION,
+                    "deviceCount": int(hooks.find_device_count),
+                    "methods": ["webhook", "ntfy", "pushover", "ring_webhook"],
+                    "noApplePassword": True,
+                },
+                "checkin": {
+                    "enabled": bool(hooks.checkin_enabled),
+                    "version": MODULE_VERSION,
+                    "dnd": bool(hooks.checkin_dnd),
+                    "callerVideo": True,
+                    "beaconCameraAvailable": bool(hooks.beacon_camera_available or camera_on),
+                    "twoWayAudio": True,
+                    "privacyBanner": "FAMILY CALL",
+                    "notes": CAMERA_PHASE2_NOTE if echo and not (hooks.beacon_camera_available or camera_on) else "",
+                },
             },
             "privacyState": {
                 "banner": self.privacy.banner,
@@ -865,6 +909,58 @@ def default_module_dispatch(daemon: Any, module: str, action: str, params: dict[
             invite = daemon.intercom.invite(params.get("to_id") or params.get("toId"))
             return {"ok": True, **invite.as_dict()}
         return {"ok": True, "accepted": True}
+    if module == "ota":
+        ota = getattr(daemon, "ota", None)
+        if ota is None:
+            return {"ok": False, "error": "OTA is not wired"}
+        if act in {"status", "get"}:
+            return ota.status()
+        if act in {"check"}:
+            return ota.check(apply_if_newer=bool(params.get("apply")))
+        if act in {"apply", "install"}:
+            return ota.apply()
+        if act in {"config"}:
+            return ota.apply_config(params)
+        return {"ok": False, "error": f"unknown ota action '{action}'"}
+    if module == "reminders":
+        store = getattr(daemon, "reminders", None)
+        if store is None:
+            return {"ok": False, "error": "reminders are not wired"}
+        if act in {"list", "status", "get"}:
+            return {"ok": True, "reminders": store.list_reminders()}
+        if act in {"add", "create"}:
+            return {"ok": True, "reminder": store.add(str(params.get("text") or ""), **{k: params[k] for k in ("title", "due_at_iso", "schedule", "preset") if k in params})}
+        if act in {"complete"}:
+            return store.complete(params.get("id") or params.get("reminder_id"))
+        if act in {"snooze"}:
+            return store.snooze(params.get("id") or params.get("reminder_id"), params.get("minutes"))
+        if act in {"delete"}:
+            return store.delete(params.get("id") or params.get("reminder_id"))
+        return {"ok": False, "error": f"unknown reminders action '{action}'"}
+    if module == "find_device":
+        hub = getattr(daemon, "find_devices", None)
+        if hub is None:
+            return {"ok": False, "error": "Find My Devices is not wired"}
+        if act in {"list", "status", "get"}:
+            return {"ok": True, **hub.summary()}
+        if act in {"ping", "ring", "find"}:
+            return hub.ping(params.get("device") or params.get("name"), device_id=params.get("id"))
+        return {"ok": False, "error": f"unknown find_device action '{action}'"}
+    if module == "checkin":
+        hub = getattr(daemon, "checkin", None)
+        if hub is None:
+            return {"ok": False, "error": "Family Check-In is not wired"}
+        if act in {"status", "get"}:
+            return {"ok": True, **hub.summary()}
+        if act in {"ring", "start"}:
+            return hub.ring(token=params.get("token"), pin=params.get("pin"), caller_id=params.get("caller_id"), caller_name=params.get("name"))
+        if act in {"answer"}:
+            return hub.answer()
+        if act in {"end", "hangup", "decline"}:
+            return hub.end(reason=act)
+        if act in {"dnd"}:
+            return hub.apply_config({"dnd": params.get("dnd", True)})
+        return {"ok": False, "error": f"unknown checkin action '{action}'"}
     return {"ok": False, "error": f"unknown module '{module}'"}
 
 
@@ -1078,4 +1174,11 @@ def hooks_from_daemon(daemon: Any) -> ModuleHooks:
         intercom_enabled=bool(getattr(intercom, "enabled", True)),
         display_brightness=int(getattr(companion, "brightness", BRIGHTNESS_DEFAULT)) if companion else BRIGHTNESS_DEFAULT,
         display_circular=True,
+        ota_enabled=bool(getattr(getattr(daemon, "ota", None), "config", None) and daemon.ota.config.enabled) if getattr(daemon, "ota", None) else True,
+        ota_auto_update=bool(getattr(getattr(daemon, "ota", None), "config", None) and daemon.ota.config.auto_update) if getattr(daemon, "ota", None) else True,
+        reminders_enabled=True,
+        find_device_count=len(getattr(getattr(daemon, "find_devices", None), "devices", []) or []),
+        checkin_enabled=bool(getattr(getattr(daemon, "checkin", None), "enabled", True)),
+        checkin_dnd=bool(getattr(getattr(daemon, "checkin", None), "dnd", False)),
+        beacon_camera_available=bool(getattr(getattr(daemon, "checkin", None), "camera_available", lambda: False)()),
     )

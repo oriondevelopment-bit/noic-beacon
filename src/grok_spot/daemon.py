@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from typing import Any, Callable
 
 from grok_spot.audio import AudioConfig, AudioIO, NullAudioIO, rms_level
 from grok_spot.bundle import export_bundle, import_bundle
+from grok_spot.checkin import CheckInHub
 from grok_spot.chime import synthesize_chime
 from grok_spot.companion import CompanionHub, CompanionServer, CompanionStep
 from grok_spot.config import AppConfig, normalize_voice
+from grok_spot.find_device import FindDeviceHub
 from grok_spot.firewall import FirewallEngine, FirewallPolicy, privacy_badge_label, privacy_badge_subtitle
 from grok_spot.hardware import (
     BRIGHTNESS_DEFAULT,
@@ -30,7 +33,9 @@ from grok_spot.mesh import build_mesh_provider
 from grok_spot.netstatus import lan_status
 from grok_spot.mqtt_bridge import MQTTBridge
 from grok_spot.offline import ConnectivityMonitor, OfflineManager, OfflineTTS
+from grok_spot.ota import OtaManager, ota_from_mapping
 from grok_spot.persona import build_system_prompt, load_persona, resolve_voice
+from grok_spot.reminders import ReminderScheduler, ReminderStore
 from grok_spot.pqe import build_provider as build_pqe_provider
 from grok_spot.pqe import provider_status
 from grok_spot.realtime import RealtimeClient, SessionState
@@ -130,6 +135,29 @@ class GrokSpotDaemon:
             config.section("smart_home"),
             config_path=config.config_path,
         )
+        self.reminders = ReminderStore(config.db_path.with_name("reminders.json"))
+        rem_cfg = config.section("reminders")
+        if rem_cfg.get("hardware_refresh") is False:
+            self.reminders.set_hardware_refresh_enabled(False)
+        self.reminder_scheduler = ReminderScheduler(self.reminders, on_fire=self._on_spoken_reminder)
+        self.find_devices = FindDeviceHub.from_mapping(
+            config.section("find_device"),
+            config_path=config.config_path,
+        )
+        hw_cfg = config.section("hardware")
+        self.checkin = CheckInHub.from_mapping(
+            config.section("checkin"),
+            config_path=config.config_path,
+            camera_flag=bool(hw_cfg.get("camera_v4l2")),
+            play_pcm=lambda pcm: self.audio.play(pcm),
+            on_chime=self._play_chime,
+            on_display=lambda extra: self._set_ui(extra=extra),
+        )
+        self.ota = OtaManager(
+            ota_from_mapping(config.section("ota")),
+            state_dir=config.db_path.with_name("ota"),
+            config_path=config.config_path,
+        )
         tools_cfg = config.section("tools")
         self.tools = ToolRegistry(
             self.memory,
@@ -142,6 +170,9 @@ class GrokSpotDaemon:
             enable_x_search=bool(tools_cfg.get("x_search", False)),
             people=self.people,
             speaker_id=self.speaker_id,
+            reminders=self.reminders,
+            find_device=self.find_devices,
+            checkin=self.checkin,
         )
         offline_cfg = config.section("offline")
         mesh_cfg = config.section("mesh")
@@ -294,6 +325,7 @@ class GrokSpotDaemon:
             circular=bool(ui_cfg.get("circular", True)),
             show_captions=bool(ui_cfg.get("show_captions", True)),
             on_key=self._on_ui_key,
+            on_overlay=self._on_overlay_tap,
             persona=self.persona.name,
         )
 
@@ -327,6 +359,46 @@ class GrokSpotDaemon:
         logger.info("reminder due: %s", text)
         self._play_chime()
         self._set_ui(mode="alert", alert=True, status="Reminder", caption=text)
+
+    def _on_spoken_reminder(self, reminder: dict[str, Any]) -> None:
+        text = reminder.get("text") or "Reminder"
+        logger.info("spoken reminder: %s", text)
+        self._play_chime()
+        try:
+            tts = getattr(self.offline, "tts", None)
+            if tts is not None and hasattr(tts, "speak"):
+                audio = tts.speak(text)
+                if audio:
+                    self.audio.play(audio)
+        except Exception:
+            logger.debug("reminder TTS skipped", exc_info=True)
+        self._set_ui(
+            mode="alert",
+            alert=True,
+            status="Reminder",
+            caption=text,
+            extra={"reminder": reminder},
+        )
+
+    def _on_overlay_tap(self, kind: str, action: str) -> None:
+        if kind == "reminder":
+            firing = self.reminders.firing()
+            current = firing[0] if firing else None
+            if current is None:
+                return
+            ident = str(current.get("id") or "")
+            if action == "done":
+                self.reminders.complete(ident)
+                self._set_ui(mode="idle", alert=False, extra={"reminder": None})
+            elif action == "snooze":
+                self.reminders.snooze(ident)
+                self._set_ui(mode="idle", alert=False, extra={"reminder": None})
+            return
+        if kind == "checkin":
+            if action == "answer":
+                self.checkin.answer()
+            elif action in {"end", "decline"}:
+                self.checkin.end(reason=action)
 
     def _play_chime(self) -> None:
         samples = synthesize_chime(self.config.sample_rate)
@@ -386,6 +458,22 @@ class GrokSpotDaemon:
             "use set_active_speaker / start_voice_enrollment and the person-folder tools. "
             "Keep likes, dislikes, schedules, favorites, birthdays, and personal details in their folder."
         )
+        extras.append(
+            "Use add_reminder / list_reminders / complete_reminder / snooze_reminder / delete_reminder "
+            "for pills, blood pressure, calling family, and other repeating household reminders. "
+            "A built-in monthly hardware-refresh reminder asks them to unplug the Beacon for 10 seconds."
+        )
+        if self.find_devices.devices:
+            names = ", ".join(item.name for item in self.find_devices.devices[:6])
+            extras.append(
+                f"Find My Devices is set up for: {names}. When they ask where their phone or iPad is, "
+                "call find_device. Never ask for an Apple password."
+            )
+        else:
+            extras.append(
+                "Find My Devices is not set up yet. If they ask to find a phone or iPad, say it can be "
+                "added on the companion page in two short steps — never ask for an Apple password."
+            )
         return build_system_prompt(
             self.persona,
             summary,
@@ -550,6 +638,27 @@ class GrokSpotDaemon:
         attach = getattr(self.wake, "attach_audio", None)
         self.scheduler.start()
         try:
+            self.reminder_scheduler.start()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("reminder scheduler not started: %s", exc)
+        try:
+            self.ota.on_startup(health_ok=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("OTA startup guard: %s", exc)
+        try:
+            self.ota.start_daily_scheduler()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("OTA scheduler not started: %s", exc)
+        if self.ota.config.enabled:
+            try:
+                threading.Thread(
+                    target=lambda: self.ota.check(apply_if_newer=bool(self.ota.config.auto_update)),
+                    name="grok-spot-ota-boot",
+                    daemon=True,
+                ).start()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("OTA boot check not started: %s", exc)
+        try:
             self.audio.start()
         except Exception as exc:  # noqa: BLE001
             logger.warning("audio device unavailable (%s); continuing with silent I/O", exc)
@@ -602,7 +711,23 @@ class GrokSpotDaemon:
                 caption = self.companion.caption
             self.firewall.offline_mesh = self.offline.decide().mode != "online"
             badge = self.firewall.status().badge
-            self._set_ui(muted=muted, mode=ui_mode, caption=caption, extra={"privacy_badge": badge})
+            try:
+                self.checkin.tick()
+            except Exception:
+                logger.debug("checkin tick skipped", exc_info=True)
+            extra: dict[str, Any] = {"privacy_badge": badge}
+            firing = self.reminders.firing()
+            if firing:
+                extra["reminder"] = firing[0]
+                ui_mode = "alert"
+            else:
+                extra["reminder"] = None
+            if self.checkin.session is not None:
+                extra["checkin"] = self.checkin.session.public_dict()
+                ui_mode = "alert"
+            else:
+                extra["checkin"] = None
+            self._set_ui(muted=muted, mode=ui_mode, caption=caption, extra=extra)
             net = lan_status()
             self.companion.update_status(
                 muted=muted,
@@ -674,6 +799,14 @@ class GrokSpotDaemon:
                 "available": self.speaker_id.available(),
                 "enrollment": self.speaker_id.enrollment_status(),
             },
+            "ota": self.ota.status(),
+            "reminders": {
+                "count": len(self.reminders.list_reminders()),
+                "hardware_refresh_enabled": self.reminders.hardware_refresh_enabled(),
+                "firing": self.reminders.firing(),
+            },
+            "find_device": self.find_devices.summary(),
+            "checkin": self.checkin.summary(),
         }
 
     def _webui_context(self) -> WebUIContext:
@@ -693,6 +826,11 @@ class GrokSpotDaemon:
             handle_tv=self.handle_tv_api,
             handle_smarthome=self.handle_smarthome_api,
             people_dispatch=self.handle_people_api,
+            handle_ota=self.ota.handle_api,
+            handle_reminders=self.reminders.handle_api,
+            handle_find_device=self.find_devices.handle_api,
+            handle_checkin=self.checkin.handle_api,
+            handle_checkin_ws=self.checkin.handle_ws,
             mobile=self.mobile,
         )
 
@@ -998,6 +1136,14 @@ class GrokSpotDaemon:
     async def shutdown(self) -> None:
         self._stop.set()
         self.scheduler.stop()
+        try:
+            self.reminder_scheduler.stop()
+        except Exception:
+            pass
+        try:
+            self.ota.stop()
+        except Exception:
+            pass
         self.wake.stop()
         try:
             self.speaker_id.stop()
