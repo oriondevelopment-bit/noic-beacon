@@ -11,6 +11,8 @@ from typing import Any
 import yaml
 from dotenv import load_dotenv
 
+from grok_spot.ota import DEFAULT_OTA_PUBLIC_KEY
+
 DEFAULTS: dict[str, Any] = {
     "api": {
         "model": "grok-voice-latest",
@@ -144,7 +146,7 @@ DEFAULTS: dict[str, Any] = {
         "auto_update": True,
         "check_hour": 3,
         "manifest_url": "https://github.com/oriondevelopment-bit/noic-beacon/releases/latest/download/manifest.json",
-        "public_key": "",
+        "public_key": DEFAULT_OTA_PUBLIC_KEY,
         "repo": "oriondevelopment-bit/noic-beacon",
         "install_root": "",
     },

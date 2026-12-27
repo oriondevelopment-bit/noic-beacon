@@ -240,7 +240,7 @@ See [`docs/FAMILY.md`](docs/FAMILY.md) for the family-facing companion cards (Up
 
 ## Signed pull-only updates (OTA)
 
-After the first USB flash, the Beacon pulls a signed JSON manifest over HTTPS (GitHub Releases by default), verifies **Ed25519 + SHA-256**, stages the tarball, swaps atomically, and rolls back automatically if the new version does not come up healthy. No inbound ports, no SSH. Maintainers sign with `python3 tools/sign_release.py`. Pin `ota.public_key` in `config.yaml`. Extra: `pip install 'grok-spot[ota]'`.
+After the first USB flash, the Beacon pulls a signed JSON manifest over HTTPS (GitHub Releases by default), verifies **Ed25519 + SHA-256**, stages the tarball, and atomically swaps **only** `src/` (plus `tools/` and `pyproject.toml` when present). User data and runtimes (`.env`, `config.yaml`, `people/`, databases, models, Matter, logs) are never touched. If the new version does not come up healthy, it rolls back the code tree automatically. No inbound ports, no SSH. Official releases verify against the baked-in Ed25519 public key; forks may override `ota.public_key` in `config.yaml`. Maintainers sign with `python3 tools/sign_release.py`. Extra: `pip install 'grok-spot[ota]'`.
 
 ## Touchscreen Settings
 

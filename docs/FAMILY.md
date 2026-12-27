@@ -16,15 +16,16 @@ repository. Those stay in `config.yaml` on the device (`chmod 600`).
 The Beacon **pulls** a JSON release manifest over HTTPS (GitHub Releases for
 `oriondevelopment-bit/noic-beacon`, or `ota.manifest_url`). It verifies an
 Ed25519 signature against the pinned public key **and** the SHA-256 of the
-tarball before unpacking anything. Install is staged, the previous tree is
-backed up, then swapped. If the new version does not come up healthy, it
-rolls back by itself.
+tarball before unpacking anything. Only the code tree (`src/`, and `tools/` /
+`pyproject.toml` when present) is staged, backed up, and swapped. User data
+and runtimes on the device are never replaced. If the new version does not
+come up healthy, it rolls back the previous code tree by itself.
 
 - Checks on every boot, plus a quiet daily check (default 3 AM local).
 - Companion: **Check for updates**, **Install update now**, **Auto-update**.
 - API: `/api/ota/status`, `/api/ota/check`, `/api/ota/apply`, `/api/ota/config`.
-- Maintainers: `python3 tools/sign_release.py generate-keypair` then `sign`.
-  Pin `ota.public_key` in `config.yaml`. Extra: `pip install 'grok-spot[ota]'`.
+- Official releases use the baked-in Ed25519 public key. Forks may override
+  `ota.public_key` in `config.yaml`. Extra: `pip install 'grok-spot[ota]'`.
 
 ## Reminders
 
