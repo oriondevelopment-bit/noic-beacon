@@ -20,11 +20,13 @@ Craig’s go-ahead before any flash.
 | 10. Multi-Spot intercom + Wyoming satellite | **Implemented.** LAN beacons, Drop In, nearest-device wake arbitration, Wyoming adapter, Hey Grok / Hey NOIC hook. |
 | 11. PQE provider interface | **Implemented.** Plugin contract + `GROK-PQE/1` envelope. Default unconfigured (no homemade cipher). Optional classical X25519+AES-GCM extra. |
 | 12. People folders + offline speaker ID | **Implemented.** Per-person `people/<slug>/` Markdown folders, friend-mode Grok context, mockable embeddings, sherpa-onnx glibc worker, phone UI + REST. Live ONNX scoring still needs the Echo Spot model install in `docs/PEOPLE.md`. |
+| 13. Survival mobile contract | **Implemented.** `schemas/beacon-mobile-v1.json` (Draft 2020-12), `docs/MOBILE_APP_SCHEMA.md`, `GET /api/capabilities`, `GET /api/mesh/status`, signed WS `MobileCommandRouter` on `:8743`. Echo Spot VN94DQ TECHO5 v1: `live_listen`/`intercom` on, `camera` off until Phase 2 ISP/V4L2. |
 | Docs + tests + dry-run | **Implemented.** See `tests/test_*.py` and `scripts/dry_run_check.py`. |
 
 ## Scaffolded (honest)
 
-- **NOIC Mesh Node & Repeater software** — not in this repo. Contract is in `docs/OFFLINE_MESH.md`.
+- **NOIC Mesh Node & Repeater software** — not in this repo. Contract is in `docs/OFFLINE_MESH.md`. `GET /api/mesh/status` reports `sidecarConnected: false` until a sidecar is installed beside Beacon.
+- **Echo Spot camera / REMOTE VIEW** — `modules.camera.enabled` is false on VN94DQ TECHO5 v1 until the Phase 2 MediaTek ISP/V4L2 bridge exists.
 - **Direct Matter commissioning** — use Home Assistant’s Matter hub.
 - **NOIC Beacon Mini firmware** — compiles against placeholder pins; GC9A01 pinout must be confirmed on the real keychain PCB.
 - **Redistributable TECHO5+Beacon `.img`** — overlay + installer plan only; building the aarch64 image needs the device toolchain and Craig’s flash go-ahead.

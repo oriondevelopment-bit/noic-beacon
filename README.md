@@ -256,6 +256,8 @@ If the internet drops (or you tap **MESH ON**), grok-spot fails over to a NOIC M
 
 Open **`http://grok-spot.local:8742/`** (also **`http://noic-beacon.local:8742/`**) on a phone on the same Wi-Fi for Settings, `MEMORY.md`, privacy badge, usage ring, and a sanitized config export (no API keys). JSON remains at `/status`; WebSocket on 8743. Stream agent/build steps from a Mac with `grok-spot-watch` (alias: `noic-beacon-watch`). Finished tasks wink the Grok Bot face and play a chime. Usage ring is a **local** session-minute estimate + monthly reset, not billed xAI data. Optional ESP32-C3 **NOIC Beacon Mini** keychain firmware is scaffolded in `firmware/grok-spot-mini/`. See [`docs/COMPANION.md`](docs/COMPANION.md).
 
+The **NOIC Survival** iOS/Android app speaks a versioned LAN-first contract: QR / 8-char pairing, E2E envelopes on `:8743` (and `nooneiscoming.us` off-LAN), `GET /api/capabilities`, `GET /api/mesh/status`, and signed module cmds. Schema: [`schemas/beacon-mobile-v1.json`](schemas/beacon-mobile-v1.json). Guide: [`docs/MOBILE_APP_SCHEMA.md`](docs/MOBILE_APP_SCHEMA.md).
+
 ## Privacy badge + Amazon firewall
 
 The idle 480×480 face and Settings show **LOCAL ONLY** (Cloud-Disconnected Mode) or **OFFLINE MESH** (Local-Only Mode). Outbound policy lives in `os/firewall/` and `python -m grok_spot.firewall`. Dry-run by default; `--apply` only writes isolated nftables table `inet grok_spot`. Same-LAN TCP 8742/8743 is explicitly allowed. See [`docs/PRIVACY.md`](docs/PRIVACY.md).
@@ -326,7 +328,7 @@ The test suite covers SQLite memory, timers / reminders / todos / scheduler expi
 python scripts/dry_run_check.py
 ```
 
-More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md) · [`docs/VIDEO_SHOT_LIST.md`](docs/VIDEO_SHOT_LIST.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/TV_REMOTE.md`](docs/TV_REMOTE.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
+More docs: [`docs/SETUP.md`](docs/SETUP.md) · [`docs/INSTALL_KIT.md`](docs/INSTALL_KIT.md) · [`docs/VIDEO_SHOT_LIST.md`](docs/VIDEO_SHOT_LIST.md) · [`docs/SMART_HOME.md`](docs/SMART_HOME.md) · [`docs/TV_REMOTE.md`](docs/TV_REMOTE.md) · [`docs/OFFLINE_MESH.md`](docs/OFFLINE_MESH.md) · [`docs/COMPANION.md`](docs/COMPANION.md) · [`docs/MOBILE_APP_SCHEMA.md`](docs/MOBILE_APP_SCHEMA.md) · [`docs/PRIVACY.md`](docs/PRIVACY.md) · [`docs/MEMORY.md`](docs/MEMORY.md) · [`docs/INTERCOM.md`](docs/INTERCOM.md) · [`docs/PQE.md`](docs/PQE.md) · [`docs/STATUS.md`](docs/STATUS.md) · [`os/README.md`](os/README.md) · [`installer/README.md`](installer/README.md)
 
 ## Configuration reference
 

@@ -38,6 +38,7 @@ DEFAULT_ALLOW_HOSTS = (
     "grok-spot.local",
     "noic-beacon.local",
     "localhost",
+    "nooneiscoming.us",
 )
 
 DEFAULT_ALLOW_CIDRS = (

@@ -352,6 +352,7 @@ class CompanionServer:
 
         hub = self.hub
         stop = self._ws_stop
+        webui = self.webui
         port = self.port + 1
         self.ws_port = port
 
@@ -376,7 +377,15 @@ class CompanionServer:
                     except json.JSONDecodeError:
                         payload = {}
                     if isinstance(payload, dict):
-                        hub.handle_event(payload)
+                        mobile = getattr(webui, "mobile", None) if webui is not None else None
+                        handled = False
+                        if mobile is not None:
+                            reply = mobile.handle_ws_message(payload)
+                            if reply is not None:
+                                await websocket.send(json.dumps(reply))
+                                handled = True
+                        if not handled:
+                            hub.handle_event(payload)
                 while queue:
                     await websocket.send(json.dumps(queue.pop(0)))
 

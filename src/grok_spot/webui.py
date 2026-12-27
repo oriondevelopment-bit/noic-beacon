@@ -38,6 +38,7 @@ class WebUIContext:
     handle_tv: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
     handle_smarthome: Callable[[str, str, dict[str, Any]], dict[str, Any]] | None = None
     people_dispatch: Callable[[str, str, dict[str, Any]], tuple[int, dict[str, Any]]] | None = None
+    mobile: Any | None = None
 
 
 def static_bytes(rel: str) -> tuple[bytes, str] | None:
@@ -73,6 +74,10 @@ def handle_api(
     snapshot: Callable[[], dict[str, Any]],
 ) -> tuple[int, dict[str, Any]] | None:
     route = urlparse(path).path.rstrip("/") or "/"
+    if ctx.mobile is not None:
+        mobile_hit = ctx.mobile.handle_http(method, route, body)
+        if mobile_hit is not None:
+            return mobile_hit
     if route in {"/api/status", "/api"}:
         snap = snapshot()
         if ctx.extra:

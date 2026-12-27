@@ -235,6 +235,8 @@ hardware:
   echo_spot: false
   mute_sysfs: /sys/devices/soc/10010000.keypad/privacy_state
   backlight_sysfs: /sys/class/leds/lcd-backlight/brightness
+  # Phase 2 MediaTek ISP/V4L2 camera bridge. Stay false on TECHO5 v1.
+  camera_v4l2: false
 
 logging:
   level: INFO

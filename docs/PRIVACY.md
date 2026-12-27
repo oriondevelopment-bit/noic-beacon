@@ -25,6 +25,12 @@ Inbound from RFC1918 to TCP **8742** (phone UI / Companion HTTP) and **8743**
 (Companion WebSocket) is explicitly allowed so `http://grok-spot.local:8742/`
 (also `http://noic-beacon.local:8742/`) works on the same Wi-Fi.
 
+Off-LAN Survival-app traffic uses the encrypted relay at `nooneiscoming.us`
+(allowlisted). The relay is only permitted to forward opaque E2E ciphertext;
+see [`docs/MOBILE_APP_SCHEMA.md`](MOBILE_APP_SCHEMA.md). Mic/camera sessions
+paint an un-bypassable **REMOTE VIEW** / **LIVE LISTEN** / **INTERCOM** banner
+on the 480×480 face before those pipelines open.
+
 | Badge | Subtitle | Meaning |
 | --- | --- | --- |
 | **LOCAL ONLY** | Cloud-Disconnected Mode | Allowlist enabled; Alexa/telemetry probe hosts classify as block |

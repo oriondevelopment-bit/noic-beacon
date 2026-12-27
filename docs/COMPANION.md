@@ -12,6 +12,9 @@ Companion HTTP listens on **port 8742** (WebSocket on **8743**).
 - `GET  http://grok-spot.local:8742/health`
 - `GET  http://grok-spot.local:8742/usage`
 - `GET  http://grok-spot.local:8742/api/status` — companion + privacy badge + usage + peers + `tv` summary
+- `GET  http://grok-spot.local:8742/api/capabilities` — Survival app contract (`schemaVersion: "1.0"`, modules, privacy banner)
+- `GET  http://grok-spot.local:8742/api/mesh/status` — mesh sidecar snapshot (`sidecarConnected` is false unless `noic-core` is installed beside Beacon)
+- `GET  http://grok-spot.local:8742/api/pair` — QR / 8-char pairing payload
 - `GET/POST http://grok-spot.local:8742/api/tv/*` — Samsung LAN remote (status, discover, config, pair, power, key, app)
 - `POST http://grok-spot.local:8742/api/settings` — voice/persona/language/mute/mesh/firewall
 - `GET/PUT http://grok-spot.local:8742/api/memory` — `MEMORY.md`

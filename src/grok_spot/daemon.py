@@ -43,6 +43,7 @@ from grok_spot.tv_remote import SamsungTVRemote, tv_config_from_mapping
 from grok_spot.ui import HeadlessUI, RoundUI
 from grok_spot.usage import UsageTracker
 from grok_spot.wake import KeyboardWakeDetector, build_wake_detector
+from grok_spot.mobile_api import MobileRuntime, hooks_from_daemon
 from grok_spot.webui import WebUIContext
 from grok_spot.wyoming import WyomingSatellite, resolve_wake_models
 
@@ -163,6 +164,7 @@ class GrokSpotDaemon:
         self.companion = CompanionHub(hostname=config.hostname)
         self.companion_server: CompanionServer | None = None
         self._companion_cfg = companion_cfg
+        self.mobile: MobileRuntime | None = None
         self.on_brightness: Callable[[int], None] | None = None
         saved_brightness = clamp_brightness(config.section("spot").get("brightness", BRIGHTNESS_DEFAULT))
         self.companion.update_status(
@@ -242,6 +244,11 @@ class GrokSpotDaemon:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._audio_queue: asyncio.Queue[bytes] | None = None
         self.companion.on_complete = self._on_companion_complete
+        self.mobile = MobileRuntime(
+            hostname=config.hostname,
+            hooks=hooks_from_daemon(self),
+            refresh_hooks=lambda: hooks_from_daemon(self),
+        )
 
     @property
     def persona_name(self) -> str:
@@ -686,6 +693,7 @@ class GrokSpotDaemon:
             handle_tv=self.handle_tv_api,
             handle_smarthome=self.handle_smarthome_api,
             people_dispatch=self.handle_people_api,
+            mobile=self.mobile,
         )
 
     def apply_web_settings(self, patch: dict[str, Any]) -> dict[str, Any]:

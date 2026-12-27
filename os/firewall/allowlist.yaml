@@ -37,6 +37,10 @@ local:
     - noic-beacon.local
     - localhost
 
+# Off-LAN Survival app relay. The relay sees only E2E ciphertext (see docs/MOBILE_APP_SCHEMA.md).
+relay:
+  - nooneiscoming.us
+
 dns:
   # Optional resolvers if you pin DNS. Empty means "do not touch DNS".
   nameservers: []
