@@ -20,7 +20,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote_plus, urljoin, urlparse
 
 import yaml
 
@@ -35,7 +35,9 @@ CONNECT_TIMEOUT = 2.5
 SEND_TIMEOUT = 2.5
 PAIR_WAIT_SECONDS = 30.0
 KEY_PACE_SECONDS = 0.18
+APP_LAUNCH_SETTLE_SECONDS = 1.5
 MAX_KEY_REPEAT = 15
+YOUTUBE_APP_ID = "111299001912"
 WOL_PORT = 9
 HTTP_PORT = 8001
 TLS_PORT = 8002
@@ -120,7 +122,7 @@ KEY_ALIASES = {
 # renamed them; 2016–2018 IDs stay in APP_ID_CANDIDATES as fallbacks.
 # TV Playa is local REST, not an app id.
 APP_IDS = {
-    "youtube": "111299001912",
+    "youtube": YOUTUBE_APP_ID,
     "netflix": "3201907018807",
     "prime": "3201910019365",
     "prime video": "3201910019365",
@@ -129,7 +131,7 @@ APP_IDS = {
     "amazon prime": "3201910019365",
     "apple tv": "3201807016597",
     "appletv": "3201807016597",
-    "hulu": "3201601007250",
+    "hulu": "3201601007625",
     "disney": "3201901017640",
     "disney+": "3201901017640",
     "disney plus": "3201901017640",
@@ -143,6 +145,7 @@ APP_IDS = {
 # 2016–2018). Apps Samsung did not rename have a single ID.
 _NETFLIX_IDS = ["3201907018807", "11101200001"]
 _PRIME_IDS = ["3201910019365", "3201512006785"]
+_HULU_IDS = ["3201601007625", "3201601007250"]
 APP_ID_CANDIDATES: dict[str, list[str]] = {
     name: [app_id] for name, app_id in APP_IDS.items()
 } | {
@@ -152,6 +155,7 @@ APP_ID_CANDIDATES: dict[str, list[str]] = {
     "primevideo": _PRIME_IDS,
     "amazon": _PRIME_IDS,
     "amazon prime": _PRIME_IDS,
+    "hulu": _HULU_IDS,
 }
 
 PLAYA_PATHS = {
@@ -366,15 +370,58 @@ def key_payload(key: str) -> dict[str, Any]:
     }
 
 
-def app_launch_payload(app_id: str) -> dict[str, Any]:
+def app_launch_payload(app_id: str, meta_tag: str | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {"appId": app_id, "action_type": "DEEP_LINK"}
+    if meta_tag:
+        data["metaTag"] = meta_tag
     return {
         "method": "ms.channel.emit",
         "params": {
             "event": "ed.apps.launch",
             "to": "host",
-            "data": {"appId": app_id, "action_type": "DEEP_LINK"},
+            "data": data,
         },
     }
+
+
+def text_input_payload(text: str) -> dict[str, Any]:
+    """Samsung Tizen ``SendInputString`` — UTF-8 text as standard base64 in ``Cmd``."""
+    encoded = base64.b64encode(str(text).encode("utf-8")).decode("ascii")
+    return {
+        "method": "ms.remote.control",
+        "params": {
+            "Cmd": encoded,
+            "DataOfCmd": "base64",
+            "Option": "false",
+            "TypeOfRemote": "SendInputString",
+        },
+    }
+
+
+def text_input_end_payload() -> dict[str, Any]:
+    return {
+        "method": "ms.remote.control",
+        "params": {
+            "Cmd": "",
+            "DataOfCmd": "base64",
+            "Option": "false",
+            "TypeOfRemote": "SendInputEnd",
+        },
+    }
+
+
+def youtube_search_meta(query: str) -> str:
+    return f"https://www.youtube.com/results?search_query={quote_plus(str(query or '').strip())}"
+
+
+def _is_current_search_target(app: str | None) -> bool:
+    key = str(app or "").strip().lower()
+    return key in {"", "current", "here", "open", "tv", "search", "this", "app"}
+
+
+def _is_youtube_target(app: str | None) -> bool:
+    key = str(app or "").strip().lower().replace("_", " ")
+    return key in {"youtube", "yt", "you tube", "you-tube"}
 
 
 def relaxed_ssl_context() -> ssl.SSLContext:
@@ -782,7 +829,7 @@ class SamsungTVRemote:
         return {"ok": False, "error": f"unknown volume action '{action}'"}
 
     # -------------------------------------------------------------------- apps
-    def launch_app(self, app: str) -> dict[str, Any]:
+    def launch_app(self, app: str, *, meta_tag: str | None = None) -> dict[str, Any]:
         friendly = str(app or "").strip()
         if not friendly:
             return {"ok": False, "error": "app name is required"}
@@ -801,26 +848,169 @@ class SamsungTVRemote:
         if not candidates:
             return {"ok": False, "error": f"unknown TV app '{friendly}'"}
         last_error: Exception | None = None
+        tag = str(meta_tag).strip() if meta_tag else ""
         for app_id, label in candidates:
             url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
+            body: dict[str, Any] = {}
+            if tag:
+                body = {"id": app_id, "metaTag": tag}
             try:
-                payload = self._http_json("POST", url, timeout=CONNECT_TIMEOUT, json_body={})
+                payload = self._http_json("POST", url, timeout=CONNECT_TIMEOUT, json_body=body)
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 continue
-            return {"ok": True, "app": label, "app_id": app_id, "result": payload, "via": "http"}
+            result = {"ok": True, "app": label, "app_id": app_id, "result": payload, "via": "http"}
+            if tag:
+                result["metaTag"] = tag
+            return result
         # All HTTP candidate IDs failed (404 / HTTP error). WebSocket fallback
-        # uses the primary 2019+ Tizen ID.
+        # uses the primary 2019+ Tizen ID (ms.channel.emit ed.apps.launch).
         primary_id, label = candidates[0]
         result = self._run_ws(
             wait_connect=True,
             wait_seconds=SEND_TIMEOUT,
-            messages=[app_launch_payload(primary_id)],
+            messages=[app_launch_payload(primary_id, meta_tag=tag or None)],
         )
         if not result.get("ok"):
             error = str(last_error) if last_error else result.get("error")
             return {"ok": False, "error": error, "app": label, "app_id": primary_id}
-        return {"ok": True, "app": label, "app_id": primary_id, "via": "websocket"}
+        launched = {"ok": True, "app": label, "app_id": primary_id, "via": "websocket"}
+        if tag:
+            launched["metaTag"] = tag
+        return launched
+
+    def type_text(self, text: str, *, submit: bool = True) -> dict[str, Any]:
+        """Type UTF-8 text via the paired WebSocket (SendInputString + SendInputEnd)."""
+        value = str(text or "")
+        if not value:
+            return {"ok": False, "error": "text is required"}
+        check = self._require_ready()
+        if check:
+            return check
+        messages = [text_input_payload(value), text_input_end_payload()]
+        if submit:
+            messages.append(key_payload("KEY_ENTER"))
+        result = self._run_ws(
+            wait_connect=True,
+            wait_seconds=SEND_TIMEOUT,
+            messages=messages,
+            pace=KEY_PACE_SECONDS,
+        )
+        if not result.get("ok"):
+            return result
+        token = str(result.get("token") or "")
+        if token and token != self.config.token:
+            self._store_token(token)
+            self._persist()
+        return {"ok": True, "text": value, "submit": bool(submit), "via": "websocket"}
+
+    def search_youtube(self, query: str, *, submit: bool = True) -> dict[str, Any]:
+        """Search YouTube on the TV: REST/WS metaTag deep-link, else launch + type."""
+        return self.search(query, app="youtube", submit=submit)
+
+    def search(self, query: str, *, app: str | None = None, submit: bool = True) -> dict[str, Any]:
+        """Search YouTube or type a query into the currently open TV search box."""
+        q = str(query or "").strip()
+        if not q:
+            return {"ok": False, "error": "search query is required"}
+        if _is_current_search_target(app):
+            typed = self.type_text(q, submit=submit)
+            if typed.get("ok"):
+                typed.update({"app": "current", "query": q, "action": "search"})
+            return typed
+        if _is_youtube_target(app):
+            return self._search_youtube(q, submit=submit)
+        launched = self.launch_app(str(app))
+        if not launched.get("ok"):
+            return launched
+        self._sleep(APP_LAUNCH_SETTLE_SECONDS)
+        typed = self.type_text(q, submit=submit)
+        out: dict[str, Any] = {
+            "ok": bool(typed.get("ok")),
+            "app": launched.get("app") or str(app),
+            "app_id": launched.get("app_id"),
+            "query": q,
+            "launch": launched,
+            "typed": typed,
+            "via": "launch+type",
+            "action": "search",
+            "submit": bool(submit),
+        }
+        if not typed.get("ok"):
+            out["error"] = typed.get("error")
+        return out
+
+    def _search_youtube(self, query: str, *, submit: bool) -> dict[str, Any]:
+        check = self._require_ready()
+        if check:
+            return check
+        app_id = APP_IDS.get("youtube") or YOUTUBE_APP_ID
+        meta = youtube_search_meta(query)
+        url = f"http://{self.config.ip}:{HTTP_PORT}/api/v2/applications/{app_id}"
+        last_error: Exception | None = None
+        try:
+            payload = self._http_json(
+                "POST",
+                url,
+                timeout=CONNECT_TIMEOUT,
+                json_body={"id": app_id, "metaTag": meta},
+            )
+            return {
+                "ok": True,
+                "app": "youtube",
+                "app_id": app_id,
+                "query": query,
+                "metaTag": meta,
+                "result": payload,
+                "via": "http",
+                "action": "search",
+            }
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+        ws_result = self._run_ws(
+            wait_connect=True,
+            wait_seconds=SEND_TIMEOUT,
+            messages=[app_launch_payload(app_id, meta_tag=meta)],
+        )
+        if ws_result.get("ok"):
+            token = str(ws_result.get("token") or "")
+            if token and token != self.config.token:
+                self._store_token(token)
+                self._persist()
+            return {
+                "ok": True,
+                "app": "youtube",
+                "app_id": app_id,
+                "query": query,
+                "metaTag": meta,
+                "via": "websocket",
+                "action": "search",
+            }
+        launched = self.launch_app("youtube")
+        if not launched.get("ok"):
+            return {
+                "ok": False,
+                "app": "youtube",
+                "app_id": app_id,
+                "query": query,
+                "error": str(last_error or launched.get("error") or ws_result.get("error")),
+            }
+        self._sleep(APP_LAUNCH_SETTLE_SECONDS)
+        typed = self.type_text(query, submit=submit)
+        out: dict[str, Any] = {
+            "ok": bool(typed.get("ok")),
+            "app": "youtube",
+            "app_id": app_id,
+            "query": query,
+            "launch": launched,
+            "typed": typed,
+            "via": "launch+type",
+            "action": "search",
+            "submit": bool(submit),
+        }
+        if not typed.get("ok"):
+            out["error"] = typed.get("error")
+        return out
 
     def list_apps(self) -> dict[str, Any]:
         check = self._require_ip()

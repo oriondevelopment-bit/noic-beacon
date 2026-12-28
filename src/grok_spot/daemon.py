@@ -54,6 +54,60 @@ from grok_spot.wyoming import WyomingSatellite, resolve_wake_models
 
 logger = logging.getLogger("grok_spot.daemon")
 
+# After a spoken reply finishes (and we are not thinking / running a tool),
+# return to offline "Beacon" wake-word gating. Mid-reply barge-in keeps the
+# session open for the new request. Silence with no reply still uses the
+# sherpa_kws idle_timeout (10s).
+POST_REPLY_CLOSE_SECONDS = 1.5
+
+
+def session_is_busy(
+    *,
+    speaking: bool = False,
+    thinking: bool = False,
+    speaker_busy: bool = False,
+    pending_tool_outputs: int = 0,
+    awaiting_tool_followup: bool = False,
+    response_active: bool = False,
+) -> bool:
+    return bool(
+        speaking
+        or thinking
+        or speaker_busy
+        or pending_tool_outputs > 0
+        or awaiting_tool_followup
+        or response_active
+    )
+
+
+def session_close_reason(
+    *,
+    now: float,
+    last_activity: float,
+    idle_timeout: float,
+    had_reply: bool,
+    reply_finished_at: float | None,
+    busy: bool,
+    post_reply_enabled: bool = True,
+    post_reply_seconds: float = POST_REPLY_CLOSE_SECONDS,
+) -> str | None:
+    """Return a close reason, or None to keep the session open.
+
+    ``busy`` covers speaking, playback drain, thinking, and tool calls.
+    After a reply, close ~1.5s later. If no reply occurred, use ``idle_timeout``.
+    """
+    if busy:
+        return None
+    if post_reply_enabled and had_reply:
+        if reply_finished_at is None:
+            return None
+        if now - reply_finished_at >= post_reply_seconds:
+            return "post-reply idle"
+        return None
+    if now - last_activity >= idle_timeout:
+        return "idle timeout"
+    return None
+
 
 class GrokSpotDaemon:
     def __init__(self, config: AppConfig, *, use_null_audio: bool = False):
@@ -424,7 +478,11 @@ class GrokSpotDaemon:
         if self.tv.config.enabled and self.tv.config.configured:
             extras.append(
                 "A Samsung Smart TV is available on the local LAN. Use tv_power, tv_volume, "
-                "tv_remote, and tv_launch_app. Do not stream video on this device."
+                "tv_remote, tv_launch_app, tv_type_text, and tv_search. "
+                "When they say 'search YouTube for …' or 'search the TV for …', call tv_search. "
+                "When they say 'type … on the TV', call tv_type_text. "
+                "Never spell search queries with D-pad left/right/enter. "
+                "Do not stream video on this device."
             )
         elif self.tv.config.configured:
             extras.append("A Samsung TV is saved but the remote is disabled until enabled or paired.")
@@ -694,9 +752,9 @@ class GrokSpotDaemon:
         if clear is not None:
             clear()  # drop wake hits left over from the session that just ended
         logger.info("idle — waiting for wake (%s)", self.wake.name)
-        idle_caption = "Say \"Grok\"" if self.wake.name == "sherpa_kws" else ""
+        idle_caption = 'Say "Beacon"' if self.wake.name == "sherpa_kws" else ""
         if self.wake.name == "sherpa_kws":
-            logger.info("IDLE: wake-word-only; no audio is streamed to Grok Voice until 'Grok' is heard")
+            logger.info("IDLE: wake-word-only; no audio is streamed to Grok Voice until 'Beacon' is heard")
         self._set_ui(mode="idle", status="waiting", caption=idle_caption)
         while not self._stop.is_set():
             muted = self.hardware.is_muted()
@@ -893,6 +951,19 @@ class GrokSpotDaemon:
             return self.tv.send_key(str(body.get("key") or ""), count=int(body.get("count") or 1))
         if route.endswith("/app"):
             return self.tv.launch_app(str(body.get("app") or ""))
+        if route.endswith("/type") or route.endswith("/text"):
+            submit = body.get("submit")
+            return self.tv.type_text(
+                str(body.get("text") or body.get("query") or ""),
+                submit=True if submit is None else bool(submit),
+            )
+        if route.endswith("/search"):
+            submit = body.get("submit")
+            return self.tv.search(
+                str(body.get("query") or body.get("text") or ""),
+                app=body.get("app"),
+                submit=True if submit is None else bool(submit),
+            )
         return {"ok": False, "error": f"unknown TV route {route}"}
 
     def handle_smarthome_api(self, method: str, route: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -1016,10 +1087,19 @@ class GrokSpotDaemon:
         self._session_transcripts = []
         last_activity = time.monotonic()
         idle_timeout = self.config.idle_timeout_seconds
+        sherpa_cfg = self.config.section("wake").get("sherpa_kws") or {}
+        post_reply_enabled = self.wake.name == "sherpa_kws"
+        post_reply_seconds = POST_REPLY_CLOSE_SECONDS
         if self.wake.name == "sherpa_kws":
-            idle_timeout = float(
-                (self.config.section("wake").get("sherpa_kws") or {}).get("idle_timeout_seconds") or 10
-            )
+            idle_timeout = float(sherpa_cfg.get("idle_timeout_seconds") or 10)
+            try:
+                post_reply_seconds = float(
+                    sherpa_cfg.get("post_reply_close_seconds") or POST_REPLY_CLOSE_SECONDS
+                )
+            except (TypeError, ValueError):
+                post_reply_seconds = POST_REPLY_CLOSE_SECONDS
+        had_reply = False
+        reply_finished_at: float | None = None
 
         def on_audio(pcm: bytes) -> None:
             self.audio.set_speaking(True)
@@ -1096,17 +1176,47 @@ class GrokSpotDaemon:
                     source = self._barge_in_source if tap and not hit else "wake word"
                     if self.is_speaking_now():
                         await self._barge_in(client, source)
+                        # Mid-reply "Beacon" barge-in: keep the session open for
+                        # the new request instead of closing after the old reply.
+                        had_reply = False
+                        reply_finished_at = None
                     else:
                         logger.info("wake word heard during session while not speaking; ignored")
                     last_activity = time.monotonic()
                 speaker_busy = self._speaker_busy()
-                if speaker_busy or client.state.speaking or client.state.thinking:
-                    last_activity = time.monotonic()
+                busy = session_is_busy(
+                    speaking=bool(client.state.speaking),
+                    thinking=bool(client.state.thinking),
+                    speaker_busy=speaker_busy,
+                    pending_tool_outputs=int(client.state.pending_tool_outputs or 0),
+                    awaiting_tool_followup=bool(client.state.awaiting_tool_followup),
+                    response_active=bool(getattr(client, "_response_active", False)),
+                )
+                now = time.monotonic()
+                if client.state.speaking or speaker_busy:
+                    had_reply = True
+                    reply_finished_at = None
+                    last_activity = now
+                elif busy:
+                    last_activity = now
+                    reply_finished_at = None
+                elif had_reply and reply_finished_at is None:
+                    reply_finished_at = now
                 if client.goodbye_requested:
                     logger.info("goodbye detected; closing session")
                     break
-                if time.monotonic() - last_activity >= idle_timeout:
-                    logger.info("idle timeout reached; closing session")
+                reason = session_close_reason(
+                    now=now,
+                    last_activity=last_activity,
+                    idle_timeout=idle_timeout,
+                    had_reply=had_reply,
+                    reply_finished_at=reply_finished_at,
+                    busy=busy,
+                    post_reply_enabled=post_reply_enabled,
+                    post_reply_seconds=post_reply_seconds,
+                )
+                if reason:
+                    logger.info("%s; closing session", reason)
                     break
                 if client.ws is None:
                     break

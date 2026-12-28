@@ -26,7 +26,7 @@ voice:
   sample_rate: 24000
 
 wake:
-  # keyboard | openwakeword | always_on | sherpa_kws (offline "Grok" on Echo Spot)
+  # keyboard | openwakeword | always_on | sherpa_kws (offline "Beacon" on Echo Spot)
   backend: keyboard
   ptt_keys:
     - space
@@ -46,10 +46,11 @@ wake:
   sherpa_kws:
     worker: /data/grok-spot/kws_worker.py
     model_dir: /data/grok-spot/models/kws-gigaspeech-3.3m
-    threshold: 0.20
-    score: 1.5
+    threshold: 0.25
+    score: 1.0
     cooldown_seconds: 0.8
-    idle_timeout_seconds: 10   # post-playback return to wake-word-only IDLE
+    idle_timeout_seconds: 10   # silence with no reply before returning to wake-word-only IDLE
+    post_reply_close_seconds: 1.5   # after a reply finishes playing, close back to "Beacon"
 
 audio:
   input_device: null

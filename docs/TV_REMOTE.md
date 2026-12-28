@@ -45,7 +45,7 @@ tv:
   tv_playa_url: ""        # optional local TV Playa REST; leave empty
 ```
 
-## Voice (`Grok`)
+## Voice (`Beacon`)
 
 After wake word:
 
@@ -53,10 +53,16 @@ After wake word:
 - “Mute the TV” / “Turn the volume up 5” / “Lower the volume”
 - “Pause” / “Play” / “Go home” / “Switch input” / “Go back”
 - “Open YouTube on the TV” / “Open Plex”
+- “Search YouTube for lo-fi beats” / “Type cats on the TV”
 - “Find my Samsung TV”
 
-Tools: `tv_power`, `tv_volume`, `tv_remote`, `tv_launch_app`, `tv_discover`.
+Tools: `tv_power`, `tv_volume`, `tv_remote`, `tv_launch_app`, `tv_type_text`,
+`tv_search`, `tv_discover`.
 `tv_playa_query` is registered **only** when `tv.tv_playa_url` is set.
+
+Text entry uses the paired WebSocket (`SendInputString` + `SendInputEnd`, then
+`KEY_ENTER` when submitting). YouTube search tries a REST/WebSocket `metaTag`
+deep-link first, then launch + type. Do **not** spell queries with the D-pad.
 
 ## Phone UI and REST (`:8742`)
 
@@ -92,7 +98,9 @@ Play/Pause, and Home. Same layout language as **More → SCREEN**.
 3. **Power on:** UDP Wake-on-LAN magic packet to port 9. **Power off / toggle:**
    `KEY_POWER`.
 4. **Apps:** `POST http://<ip>:8001/api/v2/applications/<app_id>` (WebSocket
-   `ed.apps.launch` fallback).
+   `ed.apps.launch` fallback). YouTube search may include a `metaTag`.
+5. **Text:** WebSocket `ms.remote.control` `SendInputString` (UTF-8 as standard
+   base64 in `Cmd`) then `SendInputEnd`.
 
 Connect/send timeouts are ~2–3 seconds so the audio path (`hw:0,22` / `hw:0,23`)
 is never blocked. Pairing waits longer so you can tap Allow. Missing, off, or

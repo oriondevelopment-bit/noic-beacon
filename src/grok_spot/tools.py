@@ -32,6 +32,15 @@ def function_tool(name: str, description: str, parameters: dict[str, Any]) -> di
     }
 
 
+def _arg_bool(args: dict[str, Any], key: str, default: bool = True) -> bool:
+    if key not in args or args.get(key) is None:
+        return default
+    value = args.get(key)
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
 class ToolRegistry:
     def __init__(
         self,
@@ -150,6 +159,15 @@ class ToolRegistry:
                         count=int(args.get("count") or 1),
                     ),
                     "tv_launch_app": lambda args: self.tv.launch_app(str(args.get("app") or "")),
+                    "tv_type_text": lambda args: self.tv.type_text(
+                        str(args.get("text") or args.get("query") or ""),
+                        submit=_arg_bool(args, "submit", True),
+                    ),
+                    "tv_search": lambda args: self.tv.search(
+                        str(args.get("query") or args.get("text") or args.get("q") or ""),
+                        app=args.get("app") or args.get("target") or args.get("service"),
+                        submit=_arg_bool(args, "submit", True),
+                    ),
                     "tv_discover": lambda args: self.tv.discover(),
                     "tv_playa_query": lambda args: self.tv.playa_query(
                         str(args.get("query") or ""),
@@ -509,8 +527,40 @@ class ToolRegistry:
                     ),
                     function_tool(
                         "tv_launch_app",
-                        "Open an app on the Samsung TV (YouTube, Netflix, Prime Video, Apple TV, Hulu, Disney+, Plex, Spotify). Not for commercial streaming on this device.",
+                        "Open an app on the Samsung TV (YouTube, Netflix, Prime Video, Apple TV, Hulu, Disney+, Plex, Spotify, browser). Not for commercial streaming on this device.",
                         _schema({"app": {"type": "string"}}, ["app"]),
+                    ),
+                    function_tool(
+                        "tv_type_text",
+                        "Type text directly into the Samsung TV (search boxes, URLs, on-screen keyboards) over the paired LAN WebSocket. Use this instead of D-pad left/right/enter. Set submit true (default) to press Enter after typing.",
+                        _schema(
+                            {
+                                "text": {"type": "string", "description": "Text to type on the TV"},
+                                "submit": {
+                                    "type": "boolean",
+                                    "description": "Press Enter after typing (default true)",
+                                },
+                            },
+                            ["text"],
+                        ),
+                    ),
+                    function_tool(
+                        "tv_search",
+                        "Search on the Samsung TV. For 'search YouTube for …' set app to youtube (launches YouTube and searches). For typing into whichever search box is already open, omit app or set app to current. Never spell queries with the D-pad.",
+                        _schema(
+                            {
+                                "query": {"type": "string", "description": "Search query"},
+                                "app": {
+                                    "type": "string",
+                                    "description": "youtube, current, netflix, or another app name",
+                                },
+                                "submit": {
+                                    "type": "boolean",
+                                    "description": "Press Enter after typing (default true)",
+                                },
+                            },
+                            ["query"],
+                        ),
                     ),
                     function_tool(
                         "tv_discover",

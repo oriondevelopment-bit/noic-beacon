@@ -9,9 +9,9 @@ Examples:
     python3 tools/sign_release.py generate-keypair --out-dir ./ota-keys
     python3 tools/sign_release.py sign \\
         --key ./ota-keys/ota-ed25519.sk \\
-        --tarball dist/noic-beacon-0.4.0.tar.gz \\
-        --version 0.4.0 \\
-        --tarball-url https://github.com/oriondevelopment-bit/noic-beacon/releases/download/v0.4.0/noic-beacon-0.4.0.tar.gz \\
+        --tarball dist/noic-beacon-0.4.1.tar.gz \\
+        --version 0.4.1 \\
+        --tarball-url https://github.com/oriondevelopment-bit/noic-beacon/releases/download/v0.4.1/noic-beacon-0.4.1.tar.gz \\
         --out dist/manifest.json
 
 Never commit the private key. The public key may be pinned in config.yaml as

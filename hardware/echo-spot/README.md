@@ -13,12 +13,12 @@ Verified live on Amazon Echo Spot 1st Gen (`VN94DQ`, MediaTek MT8163V `aarch64`,
 - `unmute_spot.sh` — ALSA mixer initialization for both the `TLV320AIC3204` speaker and the dual `TLV320AIC3101` 4-mic ADCs (`ADC_A`/`ADC_B` `DIF1_L/R` routing and `MICPGA=40,40`).
 - `rc.local` — Boot autostart hook that holds stock UI, draws the NOIC Beacon splash, keeps `/sbin/watchdog` alive, initializes ALSA, bind-mounts `/dev`, `/proc`, `/sys`, and `/data/grok-spot` into `/data/alpine-grok`, and launches `run_spot.py`.
 - `splash.py` — Stdlib framebuffer splash (`NOIC BEACON` / `NOIC-SURVIVAL LLC`) used before the chroot daemon starts.
-- `kws_worker.py` — isolated glibc-Python sherpa-onnx “Grok” keyword spotter.
+- `kws_worker.py` — isolated glibc-Python sherpa-onnx “Beacon” keyword spotter (`keywords_beacon.txt` only).
 - `speaker_id_worker.py` — isolated glibc-Python sherpa-onnx speaker embeddings (`SpeakerEmbeddingExtractor` + `SpeakerEmbeddingManager`). Copy to `/data/grok-spot/speaker_id_worker.py`.
 
 ## Offline speaker ID (optional)
 
-After the “Grok” wake word, ~1.5–3 s of 16 kHz speech is scored asynchronously
+After the “Beacon” wake word, ~1.5–3 s of 16 kHz speech is scored asynchronously
 (does not block `hw:0,22` capture or paced `hw:0,23` `aplay`). Recommended
 English ERes2Net model (**25.3 MB**, fits 2 GB RAM aarch64):
 
