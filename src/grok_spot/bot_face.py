@@ -624,8 +624,21 @@ def draw_grok_bot(
         )
         if pose.mode == "snarky" or (pose.mode == "speaking" and pose.persona == "snarky"):
             label = "Snarky"
-        label_surf = font_small.render(label, True, METAL_DIM)
-        surface.blit(label_surf, label_surf.get_rect(center=(cx, 42)))
+        if label == "Muted" and pose.mode == "idle":
+            # Idle mute used to draw "Muted" at y=42, straight across the
+            # LOCAL ONLY / OFFLINE MESH pill (centered at y=36). The headphone
+            # band starts right below that pill, so there is no room under it.
+            # The clock slot under the mascot is empty while muted, so show a
+            # small amber MUTED pill there instead.
+            muted_surf = font_small.render("MUTED", True, AMBER)
+            rect = muted_surf.get_rect(center=(cx, size - 58))
+            pad = pygame.Rect(rect.x - 12, rect.y - 4, rect.w + 24, rect.h + 8)
+            pygame.draw.rect(surface, (12, 18, 26), pad, border_radius=12)
+            pygame.draw.rect(surface, AMBER, pad, width=1, border_radius=12)
+            surface.blit(muted_surf, rect)
+        else:
+            label_surf = font_small.render(label, True, METAL_DIM)
+            surface.blit(label_surf, label_surf.get_rect(center=(cx, 42)))
 
     extra = getattr(state, "extra", None) or {}
     speaker = str(extra.get("speaker") or "").strip()

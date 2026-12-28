@@ -82,3 +82,61 @@ def test_demo_timeline_cycles_showcase_states() -> None:
     assert demo_state_at(3.0).mode == "listening"
     speaking = demo_state_at(8.0)
     assert speaking.mode == "speaking"
+
+
+def _count_color(surface, color, box) -> int:
+    x0, y0, x1, y1 = box
+    return sum(
+        1
+        for y in range(y0, y1)
+        for x in range(x0, x1)
+        if tuple(surface.get_at((x, y))[:3]) == color
+    )
+
+
+METAL_DIM_RGB = (132, 142, 154)
+AMBER_RGB = (255, 176, 32)
+TOP_BADGE_BAND = (150, 18, 330, 56)
+BOTTOM_CLOCK_SLOT = (150, 395, 330, 450)
+
+
+def _badge_band_pixels(surface):
+    x0, y0, x1, y1 = TOP_BADGE_BAND
+    return [tuple(surface.get_at((x, y))[:3]) for y in range(y0, y1) for x in range(x0, x1)]
+
+
+def test_idle_muted_label_does_not_overlap_privacy_badge() -> None:
+    from grok_spot.bot_face import AMBER
+
+    assert tuple(AMBER) == AMBER_RGB
+    for badge in ("LOCAL ONLY", "OFFLINE MESH"):
+        plain = render_frame(UIState(mode="idle", extra={"privacy_badge": badge}), 1.25, size=480, dummy=True)
+        muted = render_frame(
+            UIState(mode="idle", muted=True, extra={"privacy_badge": badge}), 1.25, size=480, dummy=True
+        )
+        # The badge band must look exactly as it does when not muted: the old
+        # "Muted" text used to be painted across the pill here.
+        assert _badge_band_pixels(muted) == _badge_band_pixels(plain)
+        # The mute indicator moves to its own amber pill in the clock slot.
+        assert _count_color(muted, AMBER_RGB, BOTTOM_CLOCK_SLOT) > 40
+        assert _count_color(plain, AMBER_RGB, BOTTOM_CLOCK_SLOT) == 0
+
+
+def test_idle_muted_pill_stays_inside_round_panel() -> None:
+    muted = render_frame(UIState(mode="idle", muted=True), 1.25, size=480, dummy=True)
+    assert _count_color(muted, AMBER_RGB, BOTTOM_CLOCK_SLOT) > 40
+    amber_pts = [
+        (x, y)
+        for y in range(380, 480)
+        for x in range(0, 480)
+        if tuple(muted.get_at((x, y))[:3]) == AMBER_RGB
+    ]
+    assert amber_pts
+    for x, y in amber_pts:
+        assert (x - 239.5) ** 2 + (y - 239.5) ** 2 < (240 - 12) ** 2
+
+
+def test_non_idle_muted_label_keeps_top_position() -> None:
+    muted = render_frame(UIState(mode="listening", muted=True), 1.25, size=480, dummy=True)
+    assert _count_color(muted, METAL_DIM_RGB, TOP_BADGE_BAND) > 10
+    assert _count_color(muted, AMBER_RGB, BOTTOM_CLOCK_SLOT) == 0
