@@ -31,6 +31,7 @@ from grok_spot.tv_remote import (
     CONNECT_TIMEOUT,
     REMOTE_NAME,
     SSDP_TV_ST,
+    YOUTUBE_APP_ID,
     TvConfig,
     SamsungTVRemote,
     _ws_session_live,
@@ -43,8 +44,11 @@ from grok_spot.tv_remote import (
     resolve_app_candidates,
     resolve_app_id,
     resolve_key,
+    text_input_end_payload,
+    text_input_payload,
     tv_config_from_mapping,
     ws_url,
+    youtube_search_meta,
 )
 from grok_spot.webui import WebUIContext, handle_api, static_bytes
 from grok_spot.watcher import get_json, post_json
@@ -72,13 +76,23 @@ TV_INFO = {
 
 
 class FakeHttp:
-    def __init__(self, missing: set[str] | frozenset[str] | None = None) -> None:
+    def __init__(
+        self,
+        missing: set[str] | frozenset[str] | None = None,
+        *,
+        reject_meta: bool = False,
+    ) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.payloads: list = []
         self.apps: dict[str, dict] = {}
         self.missing = set(missing or [])
+        self.reject_meta = reject_meta
 
     def __call__(self, method, url, timeout=None, json=None):
         self.calls.append((method, url))
+        self.payloads.append(json)
+        if self.reject_meta and isinstance(json, dict) and json.get("metaTag"):
+            raise ConnectionError("metaTag not supported")
         parsed = urlparse(url)
         if parsed.path.rstrip("/") == "/api/v2":
             return dict(TV_INFO)
@@ -360,7 +374,15 @@ def test_voice_tools_registered(memory, tasks) -> None:
     tv = _remote(ws_session=lambda *a, **k: {"ok": True, "token": "tok-1"})
     registry = ToolRegistry(memory, tasks, tv=tv)
     names = registry.names
-    for tool in ("tv_power", "tv_volume", "tv_remote", "tv_launch_app", "tv_discover"):
+    for tool in (
+        "tv_power",
+        "tv_volume",
+        "tv_remote",
+        "tv_launch_app",
+        "tv_type_text",
+        "tv_search",
+        "tv_discover",
+    ):
         assert tool in names
     assert "tv_playa_query" not in names
     power = registry.execute("tv_power", {"action": "on"})
@@ -647,6 +669,184 @@ def test_pair_tls_without_token_reports_unpaired(tmp_path: Path) -> None:
     assert "First Time Only" in blob
 
 
+def test_hulu_id_and_browser_raw_app_id() -> None:
+    assert APP_IDS["hulu"] == "3201601007625"
+    assert APP_ID_CANDIDATES["hulu"][0] == "3201601007625"
+    assert resolve_app_id("browser")[0] == "org.tizen.browser"
+    assert resolve_app_id("111299001912")[0] == "111299001912"
+    http = FakeHttp(missing={"3201601007625"})
+    remote = _remote(http=http, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    launched = remote.launch_app("hulu")
+    assert launched["ok"] is True
+    assert launched["app_id"] == "3201601007250"
+
+
+def test_type_text_send_input_string_and_enter() -> None:
+    sent: list[list] = []
+
+    def ws_session(url, **kwargs):
+        assert "token=tok-1" in url
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True, "token": "tok-1"}
+
+    remote = _remote(ws_session=ws_session)
+    result = remote.type_text("lo-fi beats", submit=True)
+    assert result["ok"] is True
+    assert result["submit"] is True
+    assert result["via"] == "websocket"
+    messages = sent[0]
+    assert messages[0]["method"] == "ms.remote.control"
+    assert messages[0]["params"]["TypeOfRemote"] == "SendInputString"
+    assert messages[0]["params"]["DataOfCmd"] == "base64"
+    assert messages[0]["params"]["Option"] == "false"
+    import base64
+
+    decoded = base64.b64decode(messages[0]["params"]["Cmd"]).decode("utf-8")
+    assert decoded == "lo-fi beats"
+    assert messages[1]["params"]["TypeOfRemote"] == "SendInputEnd"
+    assert messages[2]["params"]["DataOfCmd"] == "KEY_ENTER"
+
+    no_enter = remote.type_text("hello", submit=False)
+    assert no_enter["ok"] is True
+    assert no_enter["submit"] is False
+    typed_only = sent[1]
+    assert len(typed_only) == 2
+    assert typed_only[0]["params"]["TypeOfRemote"] == "SendInputString"
+    assert typed_only[1]["params"]["TypeOfRemote"] == "SendInputEnd"
+    payload = text_input_payload("café")
+    assert payload["params"]["Cmd"] == base64.b64encode("café".encode("utf-8")).decode("ascii")
+    assert text_input_end_payload()["params"]["TypeOfRemote"] == "SendInputEnd"
+
+
+def test_type_text_empty_and_unconfigured() -> None:
+    remote = _remote()
+    assert remote.type_text("")["ok"] is False
+    bare = SamsungTVRemote(TvConfig(enabled=True), http=FakeHttp())
+    missing = bare.type_text("hi")
+    assert missing["ok"] is False
+    assert "Samsung TV" in missing["error"]
+
+
+def test_youtube_search_rest_metatag() -> None:
+    http = FakeHttp()
+    remote = _remote(http=http, ws_session=lambda *a, **k: {"ok": False, "error": "ws unused"})
+    result = remote.search_youtube("lo-fi beats")
+    assert result["ok"] is True
+    assert result["via"] == "http"
+    assert result["app"] == "youtube"
+    assert result["app_id"] == YOUTUBE_APP_ID
+    assert "search_query=lo-fi+beats" in result["metaTag"] or "lo-fi" in result["metaTag"]
+    assert youtube_search_meta("cats") == "https://www.youtube.com/results?search_query=cats"
+    posted = [
+        (url, payload)
+        for (method, url), payload in zip(http.calls, http.payloads)
+        if method == "POST" and url.endswith("/applications/111299001912")
+    ]
+    assert posted
+    body = posted[0][1]
+    assert body["id"] == "111299001912"
+    assert "metaTag" in body
+    assert "youtube.com/results" in body["metaTag"]
+
+
+def test_youtube_search_websocket_metatag_fallback() -> None:
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True}
+
+    remote = _remote(http=FakeHttp(reject_meta=True), ws_session=ws_session)
+    result = remote.search("cats", app="youtube")
+    assert result["ok"] is True
+    assert result["via"] == "websocket"
+    assert sent[0][0]["method"] == "ms.channel.emit"
+    assert sent[0][0]["params"]["event"] == "ed.apps.launch"
+    assert sent[0][0]["params"]["data"]["appId"] == "111299001912"
+    assert "metaTag" in sent[0][0]["params"]["data"]
+
+
+def test_youtube_search_launch_and_type_fallback() -> None:
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        messages = list(kwargs.get("messages") or [])
+        sent.append(messages)
+        if messages and messages[0].get("params", {}).get("data", {}).get("metaTag"):
+            return {"ok": False, "error": "no deeplink"}
+        return {"ok": True}
+
+    http = FakeHttp(missing={"111299001912"}, reject_meta=True)
+    remote = _remote(http=http, ws_session=ws_session, sleep=lambda _s: None)
+    result = remote.search_youtube("jazz piano")
+    assert result["ok"] is True
+    assert result["via"] == "launch+type"
+    assert result["typed"]["text"] == "jazz piano"
+    typed = [m for batch in sent for m in batch if m.get("params", {}).get("TypeOfRemote") == "SendInputString"]
+    assert typed
+    import base64
+
+    assert base64.b64decode(typed[0]["params"]["Cmd"]).decode("utf-8") == "jazz piano"
+
+
+def test_search_current_app_types_without_launch() -> None:
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True}
+
+    http = FakeHttp()
+    remote = _remote(http=http, ws_session=ws_session)
+    result = remote.search("cats", app="current")
+    assert result["ok"] is True
+    assert result["app"] == "current"
+    assert not _app_ids_posted(http)
+    assert sent[0][0]["params"]["TypeOfRemote"] == "SendInputString"
+    assert sent[0][-1]["params"]["DataOfCmd"] == "KEY_ENTER"
+
+
+def test_search_other_app_launches_then_types() -> None:
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True}
+
+    http = FakeHttp()
+    slept: list[float] = []
+    remote = _remote(http=http, ws_session=ws_session, sleep=lambda s: slept.append(s))
+    result = remote.search("stranger things", app="netflix")
+    assert result["ok"] is True
+    assert result["via"] == "launch+type"
+    assert result["app_id"] == "3201907018807"
+    assert slept
+    assert _app_ids_posted(http) == ["3201907018807"]
+
+
+def test_voice_tools_type_and_search(memory, tasks) -> None:
+    sent: list[list] = []
+
+    def ws_session(_url, **kwargs):
+        sent.append(list(kwargs.get("messages") or []))
+        return {"ok": True, "token": "tok-1"}
+
+    tv = _remote(http=FakeHttp(), ws_session=ws_session)
+    registry = ToolRegistry(memory, tasks, tv=tv)
+    typed = registry.execute("tv_type_text", {"text": "hello world", "submit": False})
+    assert typed["ok"] is True
+    assert typed["submit"] is False
+    searched = registry.execute("tv_search", {"query": "lo-fi", "app": "youtube"})
+    assert searched["ok"] is True
+    current = registry.execute("tv_search", {"query": "now playing"})
+    assert current["ok"] is True
+    names = {tool["name"] for tool in registry.function_schemas()}
+    assert "tv_type_text" in names
+    assert "tv_search" in names
+    type_schema = next(t for t in registry.function_schemas() if t["name"] == "tv_type_text")
+    assert "D-pad" in type_schema["description"] or "search" in type_schema["description"].lower()
+
+
 def test_docs_exist_and_stay_local() -> None:
     root = Path(__file__).resolve().parents[1]
     doc = (root / "docs" / "TV_REMOTE.md").read_text(encoding="utf-8")
@@ -654,6 +854,9 @@ def test_docs_exist_and_stay_local() -> None:
     assert "8002" in doc
     assert "LOCAL ONLY" in doc
     assert "tv_playa_url" in doc
+    assert "tv_type_text" in doc
+    assert "tv_search" in doc
+    assert "SendInputString" in doc
     assert "hw:0,22" in doc
     readme = (root / "README.md").read_text(encoding="utf-8")
     assert "docs/TV_REMOTE.md" in readme

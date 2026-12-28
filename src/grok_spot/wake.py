@@ -12,6 +12,36 @@ import numpy as np
 
 logger = logging.getLogger("grok_spot.wake")
 
+# Live-verified Beacon-only sherpa-onnx keywords. Anything else the model
+# emits (stock ALEXA / GO HOME / HELLO WORLD / HEY SIRI, old Grok variants)
+# is ignored so create_stream() cannot keep those active.
+ALLOWED_KWS_KEYWORDS = frozenset({"BEACON", "HEY_BEACON"})
+DEFAULT_KWS_THRESHOLD = 0.25
+DEFAULT_KWS_SCORE = 1.0
+
+
+def normalize_kws_keyword(raw: object) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    token = text.replace("@", " ").strip().split()[-1]
+    name = token.replace("-", "_").replace(" ", "_").upper()
+    compact = text.replace("@", "").replace("-", "_").replace(" ", "_").upper()
+    collapsed = compact.replace("_", "")
+    if name in ALLOWED_KWS_KEYWORDS:
+        return name
+    if compact in ALLOWED_KWS_KEYWORDS:
+        return compact
+    if collapsed == "HEYBEACON":
+        return "HEY_BEACON"
+    if collapsed == "BEACON":
+        return "BEACON"
+    return name
+
+
+def is_allowed_kws_keyword(raw: object) -> bool:
+    return normalize_kws_keyword(raw) in ALLOWED_KWS_KEYWORDS
+
 
 class WakeDetector(Protocol):
     name: str
@@ -187,13 +217,14 @@ class OpenWakeWordDetector(BaseWakeDetector):
 
 
 class SherpaKwsDetector(BaseWakeDetector):
-    """Offline "Grok" wake word via a long-lived sherpa-onnx helper process.
+    """Offline "Beacon" wake word via a long-lived sherpa-onnx helper process.
 
     The helper (/data/grok-spot/kws_worker.py) runs under the glibc Python in
     /data/grok-spot/glibc-py, reads raw 16 kHz mono int16 PCM on stdin and prints
     one JSON line {"keyword": ...} per detection. Raw mic frames are pushed here
     straight from the capture thread (before the echo-guard mute), so the wake
     word is heard even while the speaker is playing and the uplink is muted.
+    Only BEACON / HEY_BEACON detections fire; other model keywords are ignored.
     """
 
     name = "sherpa_kws"
@@ -203,8 +234,8 @@ class SherpaKwsDetector(BaseWakeDetector):
         self,
         worker: str = "/data/grok-spot/kws_worker.py",
         model_dir: str = "/data/grok-spot/models/kws-gigaspeech-3.3m",
-        threshold: float = 0.20,
-        score: float = 1.5,
+        threshold: float = DEFAULT_KWS_THRESHOLD,
+        score: float = DEFAULT_KWS_SCORE,
         cooldown: float = 0.8,
     ):
         super().__init__()
@@ -368,13 +399,16 @@ class SherpaKwsDetector(BaseWakeDetector):
                 continue
             if msg.get("ready"):
                 self.ready = True
-                logger.info("sherpa_kws worker ready (offline 'Grok' keyword spotting active)")
+                logger.info("sherpa_kws worker ready (offline 'Beacon' keyword spotting active)")
                 continue
             kw = msg.get("keyword")
             if kw:
+                if not is_allowed_kws_keyword(kw):
+                    logger.info("ignored keyword '%s' (Beacon-only allow-list)", kw)
+                    continue
                 self._hits += 1
                 self._last_hit = time.monotonic()
-                logger.info("wake word detected locally: %s", kw)
+                logger.info("wake word detected locally: %s", normalize_kws_keyword(kw))
                 self.trigger()
 
 
@@ -392,8 +426,8 @@ def build_wake_detector(
         return SherpaKwsDetector(
             worker=str(cfg.get("worker") or "/data/grok-spot/kws_worker.py"),
             model_dir=str(cfg.get("model_dir") or "/data/grok-spot/models/kws-gigaspeech-3.3m"),
-            threshold=float(cfg.get("threshold") or 0.20),
-            score=float(cfg.get("score") or 1.5),
+            threshold=float(cfg.get("threshold") if cfg.get("threshold") is not None else DEFAULT_KWS_THRESHOLD),
+            score=float(cfg.get("score") if cfg.get("score") is not None else DEFAULT_KWS_SCORE),
             cooldown=float(cfg.get("cooldown_seconds") or 0.8),
         )
     if mode in {"always_on", "always-on", "always"}:

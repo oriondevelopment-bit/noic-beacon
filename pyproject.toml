@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "grok-spot"
-version = "0.4.0"
+version = "0.4.1"
 description = "NOIC Beacon by NOIC-Survival LLC: open-source firmware tools compatible with refurbished 1st-gen Amazon Echo Spot (VN94DQ) hardware; connects to xAI's Grok Voice API using your own API key"
 readme = "README.md"
 license = { text = "MIT" }

@@ -171,7 +171,7 @@ Topics are `<module>.<noun>` (`display.brightness`, `intercom.session`,
 ```json
 {
   "schemaVersion": "1.0",
-  "firmwareVersion": "0.4.0 / TECHO5 v1",
+  "firmwareVersion": "0.4.1 / TECHO5 v1",
   "hardwareModel": "VN94DQ",
   "httpPort": 8742,
   "wsPort": 8743,

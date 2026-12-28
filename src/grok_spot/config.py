@@ -45,10 +45,11 @@ DEFAULTS: dict[str, Any] = {
         "sherpa_kws": {
             "worker": "/data/grok-spot/kws_worker.py",
             "model_dir": "/data/grok-spot/models/kws-gigaspeech-3.3m",
-            "threshold": 0.20,
-            "score": 1.5,
+            "threshold": 0.25,
+            "score": 1.0,
             "cooldown_seconds": 0.8,
             "idle_timeout_seconds": 10,
+            "post_reply_close_seconds": 1.5,
         },
     },
     "audio": {
